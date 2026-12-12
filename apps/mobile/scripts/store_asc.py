@@ -56,8 +56,8 @@ REVIEW_NOTES = (
     "Sources page; the Pali root text is public domain (SuttaCentral)."
 )
 WHATS_NEW = {
-    "vi": "Tự chuyển sang bài nghe kế tiếp ổn định hơn khi ứng dụng chạy nền.",
-    "en-US": "Auto-next now continues more reliably during background playback.",
+    "vi": "Giao diện gọn hơn, dễ tìm bài. Tự chuyển bài ổn định hơn khi phát nền.",
+    "en-US": "A clearer, more compact reader. Background auto-next works more reliably.",
 }
 SCREENSHOT_SETS = {"ios-iphone-6.9": "APP_IPHONE_67", "ios-ipad-13": "APP_IPAD_PRO_3GEN_129"}
 

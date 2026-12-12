@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
   type NativeScrollEvent, type NativeSyntheticEvent,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -9,7 +9,7 @@ import type { NativeTrack, PageInfo, ReadingPosition } from '../../../src/lib/na
 import type { OfflineAudioTrack, OfflineCatalogItem, OfflineTextDocument } from './offline-database-core';
 import type { OfflineDatabaseState, OfflineTextDatabase } from './offline-text-database';
 import { colors } from './theme';
-import { Button, clock, EmptyState, Icon, ui } from './ui';
+import { Button, clock, EmptyState, Icon, IconButton, InfoRow, ui, type IconName } from './ui';
 
 export interface NativeReaderHandle {
   capture(): Promise<boolean>;
@@ -46,6 +46,7 @@ const columns: ReadonlyArray<{ id: CanonLayerId; label: string }> = [
   { id: 'viCurrent', label: 'Việt hiện hành' },
 ];
 const statusLabel: Record<string, string> = { draft: 'Bản nháp', review: 'Đang soát', published: 'Đã xuất bản' };
+const statusIcon: Record<string, IconName> = { draft: 'create-outline', review: 'time-outline', published: 'checkmark-circle-outline' };
 const pageUrl = (siteUrl: string, collection: CollectionCode, uid: string) =>
   new URL(`sutta/${collection}/${uid}/`, siteUrl).href;
 
@@ -78,9 +79,11 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
   const [document, setDocument] = useState<OfflineTextDocument | null>(null);
   const [documentLoading, setDocumentLoading] = useState(false);
   const [summaryExpanded, setSummaryExpanded] = useState(false);
+  const [layerCreditExpanded, setLayerCreditExpanded] = useState(false);
   const [layer, setLayer] = useState<CanonLayerId>('vi');
   const [textSize, setTextSize] = useState(1);
   const [audioVersions, setAudioVersions] = useState<OfflineAudioTrack['versions']>([]);
+  const [expandedAudioVersion, setExpandedAudioVersion] = useState<string | null>(null);
   const [audioSheetVisible, setAudioSheetVisible] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
   const [viewError, setViewError] = useState<string | null>(null);
@@ -156,6 +159,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       currentSize.current = preferredSize;
       setDocument(loaded);
       setSummaryExpanded(false);
+      setLayerCreditExpanded(false);
       setLayer(preferredLayer);
       setTextSize(preferredSize);
       setReaderKey(value => value + 1);
@@ -264,6 +268,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
         return;
       }
       setAudioVersions(track.versions);
+      setExpandedAudioVersion(null);
       setAudioSheetVisible(true);
     } catch (error) {
       setViewError(error instanceof Error ? error.message : 'Không mở được danh sách audio.');
@@ -314,13 +319,18 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
   if (viewError && !document) return <View style={ui.content}><EmptyState icon="alert-circle-outline" title="Chưa mở được bài kinh">{viewError}</EmptyState><Button secondary onPress={() => setViewError(null)}>Đóng</Button></View>;
   if (!document) return <View style={styles.library}>
     <View style={styles.libraryIntro}>
-      <Text style={ui.eyebrow}>THƯ VIỆN ĐÃ LƯU TRÊN MÁY</Text>
       <Text style={ui.sectionTitle}>Năm bộ Nikāya</Text>
-      <Text style={ui.small}>{query.trim() ? 'Kết quả trong toàn bộ bản văn.' : `${catalog.length.toLocaleString('vi-VN')} bài trong mục đang chọn.`} Tìm kiếm ngoại tuyến.</Text>
+      {query.trim()
+        ? <InfoRow icon="search-outline">Kết quả trong mọi bộ</InfoRow>
+        : <InfoRow icon="cloud-offline-outline">{catalog.length.toLocaleString('vi-VN')} bài · ngoại tuyến</InfoRow>}
     </View>
-    <TextInput value={query} onChangeText={setQuery} accessibilityLabel="Tìm trong toàn bộ kinh văn"
-      placeholder="Tìm từ Pāli, English hoặc tiếng Việt" placeholderTextColor={colors.muted}
-      returnKeyType="search" clearButtonMode="while-editing" style={styles.search} />
+    <View style={styles.searchField}>
+      <Icon name="search-outline" color={colors.muted} size={20} />
+      <TextInput value={query} onChangeText={setQuery} accessibilityLabel="Tìm trong toàn bộ kinh văn"
+        placeholder="Tìm Pāli, English, Việt" placeholderTextColor={colors.muted}
+        returnKeyType="search" clearButtonMode="never" style={styles.search} />
+      {query.length > 0 && <IconButton icon="close-circle-outline" label="Xóa từ khóa" onPress={() => setQuery('')} />}
+    </View>
     {!query.trim() && <View style={styles.collectionTabs} accessibilityRole="tablist">
       {collections.map(item => <Pressable key={item.code} accessibilityRole="tab" accessibilityLabel={item.label}
         accessibilityState={{ selected: item.code === selectedCollection }} onPress={() => setSelectedCollection(item.code)}
@@ -328,17 +338,19 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
         <Text style={[styles.collectionLabel, item.code === selectedCollection && styles.collectionLabelSelected]}>{item.short}</Text>
       </Pressable>)}
     </View>}
-    {searching && <View style={styles.searching}><ActivityIndicator size="small" color={colors.accent} /><Text style={ui.small}>Tìm trong văn bản…</Text></View>}
+    {searching && <View style={styles.searching}><ActivityIndicator size="small" color={colors.accent} /><Text style={ui.small}>Đang tìm…</Text></View>}
     <FlatList<OfflineCatalogItem> data={catalog} keyExtractor={item => `${item.collection}/${item.uid}`}
       contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled"
-      ListEmptyComponent={<EmptyState icon="search-outline" title={query.trim() ? 'Không có kết quả' : 'Mục này chưa có bài'}>Thử từ khóa khác hoặc chọn một bộ kinh khác.</EmptyState>}
+      ListEmptyComponent={<EmptyState icon="search-outline" title={query.trim() ? 'Không có kết quả' : 'Mục này chưa có bài'}>Đổi từ khóa hoặc chọn bộ khác.</EmptyState>}
       renderItem={({ item }) => <Pressable accessibilityRole="button" accessibilityLabel={`Mở ${item.uid.toUpperCase()} ${item.title}`}
         onPress={() => void openDocument(item.collection, item.uid)} style={({ pressed }) => [styles.suttaRow, pressed && ui.pressed]}>
         <View style={styles.rowMeta}><Text style={ui.eyebrow}>{item.uid.toUpperCase()}</Text>
           {query.trim() && <Text style={ui.small}>{collectionLabel(item.collection)}</Text>}
         </View>
         <View style={ui.grow}><Text style={styles.suttaTitle}>{item.title}</Text>
-          <Text style={ui.small}>{item.segmentCount.toLocaleString('vi-VN')} đoạn · {statusLabel[item.status] ?? 'Bản chưa soát'}</Text>
+          <View style={styles.suttaMeta}><Text style={ui.small}>{item.segmentCount.toLocaleString('vi-VN')} đoạn</Text>
+            <View style={styles.statusMeta}><Icon name={statusIcon[item.status] ?? 'document-outline'} color={colors.muted} size={14} /><Text style={ui.small}>{statusLabel[item.status] ?? 'Bản chưa soát'}</Text></View>
+          </View>
         </View>
         <Icon name="chevron-forward-outline" size={18} />
       </Pressable>} />
@@ -364,24 +376,32 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
             return <Pressable key={item.id} accessibilityRole="tab"
               accessibilityLabel={excluded ? `${item.label}, không có trong gói ngoại tuyến vì chưa xác nhận quyền phân phối` : item.label}
               accessibilityState={{ selected: layer === item.id, disabled: excluded }} disabled={excluded}
-              onPress={() => { setLayer(item.id); currentLayer.current = item.id; scheduleSave(); }}
+              onPress={() => { setLayer(item.id); setLayerCreditExpanded(false); currentLayer.current = item.id; scheduleSave(); }}
               style={[styles.layerTab, layer === item.id && styles.layerTabSelected, excluded && styles.layerTabDisabled]}>
               <Text style={[styles.layerLabel, layer === item.id && styles.layerLabelSelected, excluded && styles.layerLabelDisabled]}>{item.label}{excluded ? ' · online' : ''}</Text>
             </Pressable>;
           })}
         </View>
-        {document.offlineExcludedLayers?.viCurrent && <Text style={ui.small}>
-          Bản Việt hiện hành không có trong gói ngoại tuyến vì nguồn đã ghim chưa xác nhận quyền phân phối. Có thể mở trang web khi có mạng.
-        </Text>}
+        {document.offlineExcludedLayers?.viCurrent && <InfoRow icon="globe-outline">
+          Việt hiện hành chỉ trên website; quyền đóng gói chưa xác nhận.
+        </InfoRow>}
         {activeColumn && <View style={styles.layerCredit}>
           <Text style={styles.layerTitle}>{activeColumn.title} · {activeColumn.standing === 'authority' ? 'nguồn chuẩn' : activeColumn.standing === 'reference' ? 'tham khảo' : 'bản dự án'}</Text>
-          {!!activeColumn.credit && <Text style={ui.small}>{activeColumn.credit}</Text>}
-          {!!activeColumn.note && <Text style={ui.small}>{activeColumn.note}</Text>}
+          {!!activeColumn.credit && <Text numberOfLines={layerCreditExpanded ? undefined : 2} style={ui.small}>{activeColumn.credit}</Text>}
+          {!!activeColumn.note && layerCreditExpanded && <Text style={ui.small}>{activeColumn.note}</Text>}
+          {(activeColumn.credit || activeColumn.note) && <Pressable accessibilityRole="button"
+            accessibilityLabel={layerCreditExpanded ? `Thu gọn nguồn ${activeColumn.title}` : `Thông tin nguồn ${activeColumn.title}`}
+            accessibilityState={{ expanded: layerCreditExpanded }} onPress={() => setLayerCreditExpanded(value => !value)} style={styles.layerInfoToggle}>
+            <Icon name="information-circle-outline" size={16} />
+            <Text style={ui.small}>{layerCreditExpanded ? 'Thu gọn nguồn' : 'Nguồn'}</Text>
+            <Icon name={layerCreditExpanded ? 'chevron-up-outline' : 'chevron-down-outline'} size={15} />
+          </Pressable>}
         </View>}
         {document.summary && <>
-          <Pressable accessibilityRole="button" accessibilityState={{ expanded: summaryExpanded }}
+          <Pressable accessibilityRole="button" accessibilityLabel={summaryExpanded ? 'Ẩn tóm tắt' : 'Xem tóm tắt'} accessibilityState={{ expanded: summaryExpanded }}
             onPress={() => setSummaryExpanded(value => !value)} style={styles.summaryToggle}>
-            <Text style={[ui.small, ui.grow]}>Tóm tắt &amp; diễn giải</Text>
+            <Icon name="document-text-outline" size={18} />
+            <Text style={[ui.small, ui.grow]}>Tóm tắt</Text>
             <Icon name={summaryExpanded ? 'chevron-up-outline' : 'chevron-down-outline'} size={18} />
           </Pressable>
           {summaryExpanded && <View style={styles.summary}><Text style={ui.body}>{document.summary}</Text></View>}
@@ -404,17 +424,25 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
         <View style={styles.audioHeader}><Text style={ui.eyebrow}>BẢN NGHE</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Đóng danh sách bản nghe" onPress={() => setAudioSheetVisible(false)} style={styles.close}><Icon name="close-outline" /></Pressable>
         </View>
-        <View style={ui.content}>
+        <ScrollView contentContainerStyle={ui.content}>
           <Text accessibilityRole="header" style={ui.sectionTitle}>{document.uid.toUpperCase()} · {document.viTitle}</Text>
-          <Text style={ui.small}>Audio phát trực tuyến, cần kết nối Internet.</Text>
-          {audioVersions.map(version => <Pressable key={version.id} accessibilityRole="button"
-            accessibilityLabel={`Phát ${version.label}`} onPress={() => void startAudio(version.id)}
-            style={({ pressed }) => [ui.card, pressed && ui.pressed]}>
-            <View style={ui.row}><Text style={[ui.body, ui.grow]}>{version.label}</Text><Icon name="play" size={18} /></View>
-            <Text style={ui.small}>{clock(version.duration_seconds)} · {version.review_status === 'pending' ? 'Chờ nghe duyệt' : 'Đã duyệt'}</Text>
-            <Text style={ui.small}>{version.description}</Text>
-          </Pressable>)}
-        </View>
+          <InfoRow icon="cloud-outline">Cần mạng để nghe</InfoRow>
+          {audioVersions.map(version => <View key={version.id} style={[ui.card, styles.audioVersion]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Phát ${version.label}`} onPress={() => void startAudio(version.id)}
+              style={({ pressed }) => [styles.audioChoice, pressed && ui.pressed]}>
+              <Icon name="play-circle-outline" size={22} />
+              <View style={ui.grow}><Text style={ui.body}>{version.label}</Text>
+                <Text style={ui.small}>{clock(version.duration_seconds)} · {version.review_status === 'pending' ? 'Chờ nghe duyệt' : 'Đã duyệt'}</Text></View>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={expandedAudioVersion === version.id ? `Ẩn thông tin ${version.label}` : `Xem thông tin ${version.label}`}
+              accessibilityState={{ expanded: expandedAudioVersion === version.id }} onPress={() => setExpandedAudioVersion(current => current === version.id ? null : version.id)}
+              style={styles.audioInfo}>
+              <Icon name="information-circle-outline" size={17} /><Text style={ui.small}>Thông tin</Text>
+              <Icon name={expandedAudioVersion === version.id ? 'chevron-up-outline' : 'chevron-down-outline'} size={16} />
+            </Pressable>
+            {expandedAudioVersion === version.id && <Text style={ui.small}>{version.description}</Text>}
+          </View>)}
+        </ScrollView>
       </SafeAreaView>
     </Modal>
   </View>;
@@ -439,7 +467,7 @@ function SegmentRow({ segment, layer, textSize }: {
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: commentExpanded }}
         accessibilityLabel={commentExpanded ? 'Thu gọn ghi chú' : 'Mở ghi chú'}
         onPress={() => setCommentExpanded(value => !value)} style={styles.commentToggle}>
-        <Text style={styles.commentLabel}>{commentExpanded ? 'Thu gọn ghi chú' : 'Ghi chú'}</Text>
+        <Text style={styles.commentLabel}>Ghi chú</Text>
         <Icon name={commentExpanded ? 'chevron-up-outline' : 'chevron-down-outline'} size={16} />
       </Pressable>
       {commentExpanded && <Text style={styles.comment}>{segment.commentVi}</Text>}
@@ -451,8 +479,9 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },
   library: { flex: 1 },
   libraryIntro: { paddingHorizontal: 24, paddingTop: 18, paddingBottom: 8, gap: 4 },
-  search: { marginHorizontal: 20, marginVertical: 12, minHeight: 48, paddingHorizontal: 14, borderRadius: 4,
-    borderWidth: 1, borderColor: colors.border, color: colors.ink, fontSize: 15, backgroundColor: colors.surface },
+  searchField: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 20, marginVertical: 12, minHeight: 48,
+    paddingHorizontal: 14, borderRadius: 4, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  search: { flex: 1, minHeight: 46, paddingVertical: 8, color: colors.ink, fontSize: 15 },
   collectionTabs: { flexDirection: 'row', gap: 4, paddingHorizontal: 16, paddingBottom: 8 },
   collectionTab: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 4 },
   collectionTabSelected: { backgroundColor: colors.accentSoft },
@@ -463,6 +492,8 @@ const styles = StyleSheet.create({
   suttaRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 10, paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   rowMeta: { width: 54, gap: 2 },
+  suttaMeta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 10 },
+  statusMeta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   suttaTitle: { color: colors.ink, fontFamily: 'serif', fontSize: 17, lineHeight: 24 },
   reader: { flex: 1, backgroundColor: colors.paper },
   segmentList: { paddingHorizontal: 22, paddingBottom: 40 },
@@ -480,6 +511,7 @@ const styles = StyleSheet.create({
   layerTabDisabled: { opacity: 0.6 },
   layerLabelDisabled: { color: colors.muted },
   layerCredit: { gap: 4, paddingTop: 4 },
+  layerInfoToggle: { minHeight: 44, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6 },
   layerTitle: { color: colors.ink, fontSize: 13, fontWeight: '600' },
   readerActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   textSize: { flexDirection: 'row', gap: 4 },
@@ -495,5 +527,8 @@ const styles = StyleSheet.create({
   commentLabel: { color: colors.muted, fontSize: 12 },
   comment: { color: colors.muted, fontSize: 13, lineHeight: 21, paddingLeft: 10, borderLeftWidth: 2, borderColor: colors.line },
   audioHeader: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, borderBottomWidth: 1, borderColor: colors.line },
+  audioVersion: { gap: 8, padding: 12 },
+  audioChoice: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  audioInfo: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
   close: { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
 });

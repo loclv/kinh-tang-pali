@@ -6,8 +6,8 @@ Run from apps/mobile after adb install:
 
 No Metro server, account, or test hooks are required. The offline text checks use
 the bundle-backed JSON database; the background auto-next check streams audio and
-requires network access. Existing data is preserved. Every command and UI wait has
-a timeout.
+requires network access. Existing app data is preserved unless --clear-app-data is
+passed for the isolated preview package. Every command and UI wait has a timeout.
 """
 
 from __future__ import annotations
@@ -73,6 +73,17 @@ def find_accessibility_prefix(root: ET.Element, package: str, prefix: str) -> ET
     return min(matches, key=lambda item: item[0])[1] if matches else None
 
 
+def find_play_button_with_visible_info(root: ET.Element, package: str) -> ET.Element | None:
+    for node in native_nodes(root, package):
+        label = node.get("content-desc", "")
+        if not normalized(label).startswith("phát "):
+            continue
+        info_label = f"Xem thông tin {label.removeprefix('Phát ')}"
+        if find_label(root, package, info_label) is not None:
+            return node
+    return None
+
+
 def bounds(node: ET.Element) -> tuple[int, int, int, int] | None:
     match = re.fullmatch(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", node.get("bounds", ""))
     if not match:
@@ -135,7 +146,9 @@ class Smoke:
             "started_at": datetime.now(timezone.utc).isoformat(),
             "status": "running",
             "checks": [],
-            "scope": "Offline first-launch/read/search/bookmark checks, then online background audio auto-next from MN2 to MN3.",
+            "emulator_recoveries": [],
+            "scope": "Offline read/search/bookmark checks, then online background audio auto-next from MN2 to MN3.",
+            "fresh_app_data_cleared": False,
         }
 
     def command(self, *arguments: str, timeout: float = 15, cleanup: bool = False, binary: bool = False) -> bytes:
@@ -220,6 +233,20 @@ class Smoke:
             raise SmokeFailure("Android screenshot did not return a PNG.")
         (self.output / f"{name}.png").write_bytes(png)
 
+    def recover_launcher_anr(self, root: ET.Element) -> bool:
+        title = find_label(root, "android", "Pixel Launcher isn't responding")
+        if title is None:
+            return False
+        wait_button = find_label(root, "android", "Wait")
+        rectangle = bounds(wait_button) if wait_button is not None else None
+        if not rectangle:
+            raise SmokeFailure("Pixel Launcher is not responding and its Wait action is unavailable.")
+        left, top, right, bottom = rectangle
+        self.command("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+        self.report["emulator_recoveries"].append("Tapped Wait on Pixel Launcher after confirming the app process remained alive.")
+        print("RECOVERED Pixel Launcher ANR; app process is still alive.", flush=True)
+        return True
+
     def wait_for(self, name: str, *labels: str, timeout: float = 35) -> ET.Element:
         until = min(self.deadline, time.monotonic() + timeout)
         last_problem = "No UI hierarchy returned."
@@ -227,6 +254,10 @@ class Smoke:
             self.assert_alive()
             try:
                 root, xml = self.dump()
+                if self.recover_launcher_anr(root):
+                    last_problem = "Recovered a Pixel Launcher ANR while the app process remained alive."
+                    time.sleep(0.5)
+                    continue
                 missing = [label for label in labels if find_label(root, self.args.package, label) is None]
                 if not missing:
                     self.snapshot(name, xml)
@@ -239,6 +270,30 @@ class Smoke:
             time.sleep(0.5)
         raise SmokeFailure(f"Timed out waiting for {name}. {last_problem}")
 
+    def wait_for_selected(self, name: str, label: str, timeout: float = 15) -> ET.Element:
+        until = min(self.deadline, time.monotonic() + timeout)
+        while time.monotonic() < until:
+            self.assert_alive()
+            try:
+                root, xml = self.dump()
+                if self.recover_launcher_anr(root):
+                    time.sleep(0.5)
+                    continue
+                selected = any(
+                    node.get("selected") == "true"
+                    and any(normalized(label) in normalized(node.get(key, "")) for key in ("text", "content-desc"))
+                    for node in native_nodes(root, self.args.package)
+                )
+                if selected:
+                    self.snapshot(name, xml)
+                    self.report["checks"].append({"name": name, "selected": label})
+                    print(f"PASS {name}: selected {label}", flush=True)
+                    return root
+            except (SmokeFailure, ET.ParseError):
+                pass
+            time.sleep(0.5)
+        raise SmokeFailure(f"Timed out waiting for {label!r} to be selected.")
+
     def assert_no_first_run_download(self, root: ET.Element):
         text = normalized(" ".join(
             value for node in native_nodes(root, self.args.package)
@@ -250,12 +305,35 @@ class Smoke:
             raise SmokeFailure("The reader showed a first-run download/preparation state: " + ", ".join(found))
 
     def tap(self, root: ET.Element, label: str):
-        node = find_label(root, self.args.package, label)
+        # Layout can settle after a screen first exposes its labels, especially
+        # when Android applies the status-bar inset. Tap from a fresh tree.
+        current, _ = self.dump()
+        node = find_label(current, self.args.package, label)
         rectangle = bounds(node) if node is not None else None
         if not rectangle:
             raise SmokeFailure(f"Cannot tap native control {label!r}: no observed bounds.")
         left, top, right, bottom = rectangle
         self.command("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+
+    def dismiss_external_surface(self, name: str, *labels: str) -> ET.Element:
+        for _ in range(3):
+            try:
+                root, xml = self.dump()
+                if self.recover_launcher_anr(root):
+                    time.sleep(0.5)
+                    continue
+                activity = self.command("shell", "dumpsys", "activity", "activities", timeout=8).decode("utf-8", errors="replace")
+                top = re.search(r"topResumedActivity=([^\r\n]+)", activity)
+            except (SmokeFailure, ET.ParseError):
+                root = None
+                top = None
+            if root is not None and top is not None and self.args.package in top.group(1) \
+                and all(find_label(root, self.args.package, label) is not None for label in labels):
+                self.snapshot(name, xml)
+                self.report["checks"].append({"name": name, "labels": list(labels)})
+                return root
+            self.command("shell", "input", "keyevent", "KEYCODE_BACK")
+        return self.wait_for(name, *labels, timeout=15)
 
     def launch(self, name: str):
         self.command("shell", "am", "force-stop", self.args.package)
@@ -278,32 +356,119 @@ class Smoke:
         if observed != (b"1" if enabled else b"0"):
             raise SmokeFailure(f"Android did not apply airplane mode {action}: {observed!r}")
 
+    def wait_for_media_speed(self, name: str, expected: float, timeout: float = 15) -> ET.Element:
+        until = min(self.deadline, time.monotonic() + timeout)
+        last_observed = "no active app media session"
+        while time.monotonic() < until:
+            self.assert_alive()
+            try:
+                media = self.command("shell", "dumpsys", "media_session", timeout=10).decode("utf-8", errors="replace")
+                start = media.find(f"package={self.args.package}")
+                end = media.find("\nAudio playback", start) if start >= 0 else -1
+                block = media[start:end if end >= 0 else None] if start >= 0 else ""
+                match = re.search(r"speed=([0-9]+(?:\.[0-9]+)?)", block)
+                if match:
+                    actual = float(match.group(1))
+                    last_observed = f"{actual:g}x"
+                    if "state=PLAYING" in block and abs(actual - expected) < 0.001:
+                        root, xml = self.dump()
+                        self.snapshot(name, xml)
+                        self.report["checks"].append({"name": name, "media_session_speed": actual})
+                        self.report["playback_rate"] = actual
+                        print(f"PASS {name}: native playback speed {actual:g}x", flush=True)
+                        return root
+            except (SmokeFailure, ET.ParseError):
+                pass
+            time.sleep(0.5)
+        raise SmokeFailure(f"Playback speed did not reach {expected:g}x in the active MediaSession (last: {last_observed}).")
+
     def exercise(self):
         self.set_airplane_mode(True)
+        if self.args.clear_app_data:
+            if self.args.package != "io.github.streamentry.kinhtangpali.preview":
+                raise SmokeFailure("--clear-app-data is allowed only for the preview app package.")
+            cleared = self.command("shell", "pm", "clear", self.args.package).strip()
+            if cleared != b"Success":
+                raise SmokeFailure(f"Could not reset app data for a fresh offline launch: {cleared!r}")
+            self.report["fresh_app_data_cleared"] = True
         first_launch = time.monotonic()
         self.launch("launch")
-        home = self.wait_for("01-home", "Đọc & lắng nghe", "Cài đặt và sao lưu", "Mở thư viện", "Đã lưu", "bài kinh nằm sẵn trong ứng dụng")
+        home = self.wait_for("01-home", "Tiếp tục", "Cài đặt và sao lưu", "Mở thư viện", "Đã lưu", "ngoại tuyến", "Audio · cần mạng", "Chưa có tiến độ", "Chọn bài")
         self.assert_no_first_run_download(home)
         self.report["first_launch_seconds"] = round(time.monotonic() - first_launch, 2)
         self.tap(home, "Cài đặt và sao lưu")
-        settings = self.wait_for("02-settings", "Cài đặt & sao lưu", "Thư viện ngoại tuyến", "Xuất bản sao lưu", "Nhập bản sao lưu")
+        settings = self.wait_for("02-settings", "Cài đặt & sao lưu", "Sao lưu", "Ngoại tuyến", "Xuất bản sao lưu", "Nhập bản sao lưu", "Việt hiện hành chỉ đọc trên website")
+        self.tap(settings, "Xuất bản sao lưu")
+        self.screenshot("02a-export-share")
+        settings = self.dismiss_external_surface("02a-settings-after-export", "Cài đặt & sao lưu", "Sao lưu")
+        settings = self.wait_for("02aa-settings-ready-after-export", "Sao lưu", "Xuất bản sao lưu", "Nhập bản sao lưu")
+        self.tap(settings, "Nhập bản sao lưu")
+        self.screenshot("02b-import-picker")
+        settings = self.dismiss_external_surface("02b-settings-after-cancel-import", "Cài đặt & sao lưu", "Sao lưu")
+        settings = self.wait_for("02bb-settings-ready-after-cancel-import", "Sao lưu", "Xuất bản sao lưu", "Nhập bản sao lưu")
         self.tap(settings, "Đóng cài đặt")
-        home = self.wait_for("03-home-after-settings", "Đọc & lắng nghe", "Đã lưu")
+        home = self.wait_for("03-home-after-settings", "Tiếp tục", "Đã lưu")
         self.tap(home, "Đã lưu")
-        saved = self.wait_for("04-saved", "Dấu trang", "Gần đây", "Tiếp tục")
+        saved = self.wait_for("04-saved", "Dấu trang", "Gần đây", "Tiếp tục", "Chưa có dấu trang")
+        if find_label(saved, self.args.package, "Chưa có dấu trang") is not None:
+            self.report["checks"].append({"name": "04-saved-empty-bookmarks"})
+            self.snapshot("04a-saved-empty-bookmarks", self.dump()[1])
+        self.tap(saved, "Gần đây")
+        saved = self.wait_for("04b-saved-recent", "Bài đọc gần đây", "Audio gần đây", "Chưa có bài đọc", "Chưa có audio")
+        self.tap(saved, "Dấu trang")
+        saved = self.wait_for("04c-saved-bookmarks", "Dấu trang", "Gần đây")
         self.tap(saved, "Tiếp tục")
-        home = self.wait_for("05-home-after-saved", "Đọc & lắng nghe", "Mở thư viện")
+        home = self.wait_for("05-home-after-saved", "Tiếp tục", "Mở thư viện")
         self.tap(home, "Mở thư viện")
         library = self.wait_for("06-library-offline", "Năm bộ Nikāya", "Tìm trong toàn bộ kinh văn", "Kinh Pháp Môn Căn Bản")
         self.assert_no_first_run_download(library)
+        for code, collection in (("mn", "Trung Bộ"), ("dn", "Trường Bộ"), ("sn", "Tương Ưng"), ("an", "Tăng Chi"), ("kn", "Tiểu Bộ")):
+            library = self.dump()[0]
+            self.tap(library, collection)
+            library = self.wait_for_selected(f"06-library-{code}", collection)
+            if find_label(library, self.args.package, "Mở ") is None:
+                raise SmokeFailure(f"The {collection} catalog is empty or did not update.")
+            self.report["checks"].append({"name": f"06-library-{code}-has-rows"})
+        library = self.dump()[0]
+        self.tap(library, "Trung Bộ")
+        library = self.wait_for_selected("06-library-mn-return", "Trung Bộ")
         self.tap(library, "Tìm trong toàn bộ kinh văn")
         self.command("shell", "input", "text", "mn1")
+        library = self.wait_for("07-search-matching-results", "Kinh Pháp Môn Căn Bản")
+        self.command("shell", "input", "keyevent", "KEYCODE_DEL", "KEYCODE_DEL", "KEYCODE_DEL")
+        library = self.wait_for("07-search-cleared-by-keyboard", "Kinh Pháp Môn Căn Bản")
+        self.command("shell", "input", "text", "zzzxqv")
+        library = self.wait_for("07-search-no-results", "Không có kết quả", "Xóa từ khóa")
+        self.tap(library, "Xóa từ khóa")
         library = self.wait_for("07-search-offline", "Kinh Pháp Môn Căn Bản")
         self.tap(library, "Kinh Pháp Môn Căn Bản")
         # Saved progress may scroll the reader header and its layer tabs above
         # the viewport. Require a visible segment row so repeated runs exercise
         # reading without assuming this is a fresh install.
         reader = self.wait_for("08-reader-offline", "Kinh Pháp Môn Căn Bản", "Đoạn mn1:")
+        self.command("shell", "input", "swipe", "500", "450", "500", "1450", "350")
+        reader = self.wait_for("08a-reader-controls", "Kinh Pháp Môn Căn Bản", "Pāli", "English", "Việt 2026", "Giảm cỡ chữ", "Tăng cỡ chữ")
+        reader = self.wait_for_selected("08b-layer-vietnamese", "Việt 2026")
+        for layer in ("Pāli", "English", "Việt 2026"):
+            self.tap(reader, layer)
+            reader = self.wait_for_selected(f"08c-layer-{normalized(layer).replace(' ', '-')}", layer)
+            if layer == "English":
+                source_label = "Thông tin nguồn English"
+                if find_label(reader, self.args.package, source_label) is None:
+                    raise SmokeFailure("English source disclosure is missing.")
+                self.tap(reader, source_label)
+                reader = self.wait_for("08c-english-source-open", "Thu gọn nguồn English")
+                self.tap(reader, "Thu gọn nguồn English")
+                reader = self.wait_for("08c-english-source-closed", source_label)
+        if find_label(reader, self.args.package, "Xem tóm tắt") is not None:
+            self.tap(reader, "Xem tóm tắt")
+            reader = self.wait_for("08d-summary-open", "Ẩn tóm tắt")
+            self.tap(reader, "Ẩn tóm tắt")
+            reader = self.wait_for("08e-summary-closed", "Xem tóm tắt")
+        self.tap(reader, "Tăng cỡ chữ")
+        reader = self.dump()[0]
+        self.tap(reader, "Giảm cỡ chữ")
+        reader = self.dump()[0]
         created = find_label(reader, self.args.package, "Đánh dấu bài") is not None
         if created:
             self.tap(reader, "Đánh dấu bài")
@@ -319,7 +484,7 @@ class Smoke:
         self.report["bookmark"] = {"observed_label": label}
         # A force-stop is a real process restart without clearing SQLite.
         self.launch("relaunch")
-        home = self.wait_for("12-home-after-restart", "Đọc & lắng nghe", "Đã lưu")
+        home = self.wait_for("12-home-after-restart", "Tiếp tục", "Đã lưu")
         self.tap(home, "Đã lưu")
         saved = self.wait_for("13-bookmark-after-restart", "Dấu trang", label)
         self.tap(saved, "Gần đây")
@@ -334,7 +499,7 @@ class Smoke:
         self.tap(reader, "Quay lại")
         library = self.wait_for("16-library-before-home", "Năm bộ Nikāya", "Tiếp tục")
         self.tap(library, "Tiếp tục")
-        self.wait_for("17-final-home", "Đọc & lắng nghe", "Cài đặt và sao lưu")
+        self.wait_for("17-final-home", "Tiếp tục", "Cài đặt và sao lưu")
         self.assert_alive()
         self.exercise_background_auto_next()
 
@@ -345,27 +510,42 @@ class Smoke:
         self.tap(home, "Mở thư viện")
         library = self.wait_for("18-audio-library", "Năm bộ Nikāya", "Tìm trong toàn bộ kinh văn")
         self.tap(library, "Tìm trong toàn bộ kinh văn")
-        # The offline smoke left the search field on MN1. Clear it with native
-        # key events before selecting MN2, whose next queued sutta is MN3.
-        self.command("shell", "input", "keyevent", "KEYCODE_MOVE_END")
-        for _ in range(8):
-            self.command("shell", "input", "keyevent", "KEYCODE_DEL")
+        # Reuse the visible clear control if the query is still present.
+        library = self.dump()[0]
+        if find_label(library, self.args.package, "Xóa từ khóa") is not None:
+            self.tap(library, "Xóa từ khóa")
+            library = self.dump()[0]
+            self.tap(library, "Tìm trong toàn bộ kinh văn")
         self.command("shell", "input", "text", "mn2")
         library = self.wait_for("19-audio-search-mn2", "Mở MN2")
         self.tap(library, "Mở MN2")
         reader = self.wait_for("20-audio-reader-mn2", "MN2")
         self.tap(reader, "Nghe")
         choices = self.wait_for("21-audio-versions", "BẢN NGHE", "Phát")
-        version_button = find_accessibility_prefix(choices, self.args.package, "Phát")
+        version_button = find_play_button_with_visible_info(choices, self.args.package)
         if version_button is None:
-            raise SmokeFailure("No accessible audio version is available for MN2.")
+            raise SmokeFailure("No visible audio version exposes its information control.")
         label = version_button.get("content-desc", "")
+        version_label = label.removeprefix("Phát ")
+        info_label = f"Xem thông tin {version_label}"
+        expanded_info_label = f"Ẩn thông tin {version_label}"
+        if find_label(choices, self.args.package, info_label) is None:
+            raise SmokeFailure("Audio version details control is missing.")
+        self.tap(choices, info_label)
+        choices = self.wait_for("21a-audio-version-details", expanded_info_label)
+        self.tap(choices, expanded_info_label)
+        choices = self.wait_for("21b-audio-version-details-closed", info_label)
         self.tap(choices, label)
 
         player = self.wait_for(
-            "22-player-mn2", "MN2 · KINH VĂN", "Vị trí phát", "Tự chuyển bài", "Tạm dừng", timeout=60
+            "22-player-mn2", "MN2 · KINH VĂN", "Vị trí phát", "Tự chuyển", "Tạm dừng", timeout=60
         )
-        queue = find_label(player, self.args.package, "Tiếp tục qua")
+        if find_label(player, self.args.package, "Xem thông tin bản nghe") is not None:
+            self.tap(player, "Xem thông tin bản nghe")
+            player = self.wait_for("22-player-details-open", "Ẩn thông tin bản nghe")
+            self.tap(player, "Ẩn thông tin bản nghe")
+            player = self.wait_for("22-player-details-closed", "Xem thông tin bản nghe")
+        queue = find_label(player, self.args.package, "bài ·")
         if queue is None:
             raise SmokeFailure("MN2 audio opened without a queued next track; auto-next cannot be verified.")
         toggle = find_label(player, self.args.package, "Tự chuyển sang bài nghe kế tiếp")
@@ -373,10 +553,20 @@ class Smoke:
             raise SmokeFailure("The auto-next switch is missing from the player.")
         if toggle.get("checked") != "true":
             self.tap(player, "Tự chuyển sang bài nghe kế tiếp")
-            player = self.wait_for("22-player-mn2-auto-next", "Tự chuyển bài", "Tạm dừng")
+            player = self.wait_for("22-player-mn2-auto-next", "Tự chuyển", "Tạm dừng")
             toggle = find_label(player, self.args.package, "Tự chuyển sang bài nghe kế tiếp")
         if toggle is None or toggle.get("checked") != "true":
             raise SmokeFailure("Could not enable auto-next for the background playback check.")
+
+        rate = find_label(player, self.args.package, "Tốc độ 1.15")
+        if rate is None:
+            raise SmokeFailure("Playback speed controls are missing.")
+        self.tap(player, "Tốc độ 1.15")
+        player = self.wait_for_media_speed("22a-player-rate", 1.15)
+        if not any("bài nghe trước" in normalized(node.get("content-desc", "")) for node in native_nodes(player, self.args.package)):
+            raise SmokeFailure("Previous-track control is missing from the player.")
+        if not any("bài nghe kế tiếp" in normalized(node.get("content-desc", "")) for node in native_nodes(player, self.args.package)):
+            raise SmokeFailure("Next-track control is missing from the player.")
 
         slider = find_label(player, self.args.package, "Vị trí phát")
         rectangle = bounds(slider) if slider is not None else None
@@ -454,10 +644,11 @@ def main() -> int:
     parser.add_argument("--package", default="io.github.streamentry.kinhtangpali.preview")
     parser.add_argument("--serial", help="ADB device serial; defaults to ANDROID_SERIAL or the only ready device")
     parser.add_argument("--adb", default="adb", help="ADB executable")
-    parser.add_argument("--timeout", type=int, default=360, help="Overall interaction timeout in seconds (30–600); final diagnostics add at most about 45s")
+    parser.add_argument("--clear-app-data", action="store_true", help="Clear only the preview app's data before first launch")
+    parser.add_argument("--timeout", type=int, default=600, help="Overall interaction timeout in seconds (30–900); final diagnostics add at most about 45s")
     args = parser.parse_args()
-    if not 30 <= args.timeout <= 600:
-        parser.error("--timeout must be between 30 and 600 seconds")
+    if not 30 <= args.timeout <= 900:
+        parser.error("--timeout must be between 30 and 900 seconds")
     if not re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+", args.package):
         parser.error("--package must be an Android package name")
     smoke = Smoke(args)

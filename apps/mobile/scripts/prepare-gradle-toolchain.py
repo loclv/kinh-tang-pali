@@ -13,9 +13,12 @@ plugin = re.compile(
     r'\.version\("1\.0\.0"\) \}$',
     re.MULTILINE,
 )
-if len(plugin.findall(source)) != 1:
-    sys.exit("Expected exactly one pinned Foojay resolver declaration in React Native Gradle settings")
-
 replacement = "// CI installs the required JDK 17 directly; no toolchain download resolver is needed."
-settings.write_text(plugin.sub(replacement, source), encoding="utf-8")
-print("Using CI's preinstalled JDK 17 for the React Native Gradle plugin.")
+plugins = plugin.findall(source)
+replacements = source.count(replacement)
+if len(plugins) == 1 and replacements == 0:
+    source = plugin.sub(replacement, source)
+    settings.write_text(source, encoding="utf-8")
+elif len(plugins) != 0 or replacements != 1:
+    sys.exit("Expected one unmodified Foojay resolver or one prior JDK 17 pin in React Native Gradle settings")
+print("Using the preinstalled JDK 17 for the React Native Gradle plugin.")
