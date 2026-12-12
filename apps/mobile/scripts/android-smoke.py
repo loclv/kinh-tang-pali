@@ -146,6 +146,7 @@ class Smoke:
             "started_at": datetime.now(timezone.utc).isoformat(),
             "status": "running",
             "checks": [],
+            "emulator_recoveries": [],
             "scope": "Offline read/search/bookmark checks, then online background audio auto-next from MN2 to MN3.",
             "fresh_app_data_cleared": False,
         }
@@ -232,6 +233,20 @@ class Smoke:
             raise SmokeFailure("Android screenshot did not return a PNG.")
         (self.output / f"{name}.png").write_bytes(png)
 
+    def recover_launcher_anr(self, root: ET.Element) -> bool:
+        title = find_label(root, "android", "Pixel Launcher isn't responding")
+        if title is None:
+            return False
+        wait_button = find_label(root, "android", "Wait")
+        rectangle = bounds(wait_button) if wait_button is not None else None
+        if not rectangle:
+            raise SmokeFailure("Pixel Launcher is not responding and its Wait action is unavailable.")
+        left, top, right, bottom = rectangle
+        self.command("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+        self.report["emulator_recoveries"].append("Tapped Wait on Pixel Launcher after confirming the app process remained alive.")
+        print("RECOVERED Pixel Launcher ANR; app process is still alive.", flush=True)
+        return True
+
     def wait_for(self, name: str, *labels: str, timeout: float = 35) -> ET.Element:
         until = min(self.deadline, time.monotonic() + timeout)
         last_problem = "No UI hierarchy returned."
@@ -239,6 +254,10 @@ class Smoke:
             self.assert_alive()
             try:
                 root, xml = self.dump()
+                if self.recover_launcher_anr(root):
+                    last_problem = "Recovered a Pixel Launcher ANR while the app process remained alive."
+                    time.sleep(0.5)
+                    continue
                 missing = [label for label in labels if find_label(root, self.args.package, label) is None]
                 if not missing:
                     self.snapshot(name, xml)
@@ -257,6 +276,9 @@ class Smoke:
             self.assert_alive()
             try:
                 root, xml = self.dump()
+                if self.recover_launcher_anr(root):
+                    time.sleep(0.5)
+                    continue
                 selected = any(
                     node.get("selected") == "true"
                     and any(normalized(label) in normalized(node.get(key, "")) for key in ("text", "content-desc"))
@@ -297,6 +319,9 @@ class Smoke:
         for _ in range(3):
             try:
                 root, xml = self.dump()
+                if self.recover_launcher_anr(root):
+                    time.sleep(0.5)
+                    continue
                 activity = self.command("shell", "dumpsys", "activity", "activities", timeout=8).decode("utf-8", errors="replace")
                 top = re.search(r"topResumedActivity=([^\r\n]+)", activity)
             except (SmokeFailure, ET.ParseError):
