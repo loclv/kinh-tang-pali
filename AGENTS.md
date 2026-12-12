@@ -19,6 +19,12 @@ Không đổi kinh văn hay trạng thái chất lượng trong một tác vụ 
 Trước khi hoàn tất redesign, kiểm tra browser desktop/mobile và các mode reader
 như ma trận trong `DESIGN.md`; không coi build pass là bằng chứng giao diện đã đúng.
 
+## Trình duyệt cho tác vụ đăng nhập và phát hành
+
+- Khi cần thao tác trên website đã đăng nhập, dùng browser tích hợp cục bộ của Codex.
+- Không dùng TinyFish cho repository này.
+- Dùng API chính thức cho các thao tác phát hành mà API hỗ trợ. Nếu một bước như reset upload key chỉ có trên Play Console, thực hiện bằng browser tích hợp; nếu browser đó không khả dụng hoặc không thể hoàn tất, nêu rõ bước còn thiếu và dừng bước phụ thuộc vào nó.
+
 ## Invariants của repository
 
 - Pāli source là snapshot SuttaCentral/Bilara được pin bởi `source/suttacentral.lock.json`; không dùng bản Pāli không rõ provenance làm authority.
