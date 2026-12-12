@@ -16,10 +16,10 @@ export function IconButton({ icon, label, onPress, disabled, selected }: {
     <Icon name={icon} color={disabled ? colors.border : colors.accent} />
   </Pressable>;
 }
-export function Button({ children, onPress, icon, secondary = false, disabled = false }: {
-  children: string; onPress: () => void; icon?: IconName; secondary?: boolean; disabled?: boolean;
+export function Button({ children, onPress, icon, secondary = false, disabled = false, accessibilityLabel }: {
+  children: string; onPress: () => void; icon?: IconName; secondary?: boolean; disabled?: boolean; accessibilityLabel?: string;
 }) {
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? children} accessibilityState={{ disabled }} disabled={disabled}
     onPress={onPress} style={({ pressed }) => [ui.button, secondary && ui.secondary, pressed && ui.pressed]}>
     {icon && <Icon name={icon} color={secondary ? colors.accent : colors.onAccent} size={20} />}
     <Text style={[ui.buttonText, secondary && { color: colors.accent }]}>{children}</Text>
@@ -27,6 +27,13 @@ export function Button({ children, onPress, icon, secondary = false, disabled = 
 }
 export function Section({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return <View style={ui.section}><View style={ui.sectionHeading}><Text accessibilityRole="header" style={ui.sectionTitle}>{title}</Text>{action}</View>{children}</View>;
+}
+
+export function InfoRow({ icon, children }: { icon: IconName; children: ReactNode }) {
+  return <View style={ui.infoRow}>
+    <Icon name={icon} size={18} />
+    <Text style={[ui.small, ui.grow]}>{children}</Text>
+  </View>;
 }
 export function EmptyState({ icon, title, children }: { icon: IconName; title: string; children: string }) {
   return <View style={ui.empty}><Icon name={icon} size={32} /><Text style={ui.sectionTitle}>{title}</Text><Text style={ui.body}>{children}</Text></View>;
@@ -65,6 +72,7 @@ export const ui = StyleSheet.create({
   card: { padding: 18, gap: 10, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 8 },
   cardTitle: { fontFamily: fonts.serif, fontSize: 20, lineHeight: 29, color: colors.ink },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  infoRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 32 },
   grow: { flex: 1 },
   progressTrack: { height: 3, backgroundColor: colors.line, borderRadius: 2, overflow: 'hidden' },
   progressFill: { height: 3, backgroundColor: colors.accent },

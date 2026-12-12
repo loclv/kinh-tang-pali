@@ -22,6 +22,17 @@ def command(*args: str) -> str:
     return result.stdout
 
 
+def configured_website() -> str:
+    override = os.environ.get("EXPO_PUBLIC_SITE_URL")
+    if override:
+        return override
+    protocol = (ROOT.parents[1] / "src/lib/native/protocol.ts").read_text(encoding="utf-8")
+    match = re.search(r"export const WEBSITE_URL = ['\"]([^'\"]+)['\"]", protocol)
+    if not match:
+        raise RuntimeError("The native protocol does not declare a website URL fallback.")
+    return match.group(1)
+
+
 def verify_signer(signature: str, fingerprint: str) -> None:
     # apksigner prints numbered signers, SDK ranges or scheme labels (V2 Signer:).
     # One certificate may appear in more than one range; every range must use
@@ -101,7 +112,7 @@ def main() -> None:
     metadata = {
         "commit": os.environ.get("GITHUB_SHA", command("git", "rev-parse", "HEAD").strip()),
         "package": PACKAGE,
-        "website": os.environ.get("EXPO_PUBLIC_SITE_URL"),
+        "website": configured_website(),
         "signing": "Expo template public debug key; preview only",
         "signingCertificateSha256": fingerprint,
         "architectures": sorted(abis),

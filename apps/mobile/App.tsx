@@ -17,7 +17,7 @@ import { NativeReaderScreen, type NativeReaderHandle } from './src/NativeReaderS
 import { useOfflineTextDatabase } from './src/offline-text-database';
 import { ListeningSaveNotice, MiniPlayer, PlayerSheet } from './src/PlayerSheet';
 import { NavigationRequests } from './src/navigation-requests';
-import { Button, clock, dateLabel, EmptyState, Icon, IconButton, ProgressBar, Section, ui, type IconName } from './src/ui';
+import { Button, clock, dateLabel, EmptyState, Icon, IconButton, InfoRow, ProgressBar, Section, ui, type IconName } from './src/ui';
 import { colors } from './src/theme';
 import identity from './app-identity.json';
 
@@ -310,23 +310,22 @@ function Companion({ store }: { store: ProgressStore }) {
           }} />
       </View>
       {tab === 'home' && <ScrollView style={ui.page} contentContainerStyle={ui.content}>
-        <View style={{ gap: 12 }}><Text style={ui.eyebrow}>THƯ VIỆN CỦA BẠN</Text><Text accessibilityRole="header" style={ui.title}>Đọc &amp; lắng nghe</Text>
-          <Text style={ui.body}>{records.readings.length || listenings.length ? 'Tiếp tục từ chỗ bạn đã dừng.' : 'Chọn một bài kinh. Ứng dụng sẽ nhớ chỗ bạn dừng.'}</Text>
+        <Text accessibilityRole="header" style={ui.title}>Tiếp tục</Text>
+        <View style={styles.availability}>
+          <InfoRow icon="cloud-offline-outline">{offlineDatabase.database.manifest.documentCount.toLocaleString('vi-VN')} bài · ngoại tuyến</InfoRow>
+          <InfoRow icon="headset-outline">Audio · cần mạng</InfoRow>
         </View>
-        <Text style={ui.small}>
-          {offlineDatabase.database.manifest.documentCount.toLocaleString('vi-VN')} bài kinh nằm sẵn trong ứng dụng. Đọc và tìm kiếm không cần mạng; audio cần Internet.
-        </Text>
-        <Button icon="book-outline" onPress={() => selectTab('reader')}>Mở thư viện</Button>
+        <Button icon="book-outline" accessibilityLabel="Mở thư viện" onPress={() => selectTab('reader')}>Chọn bài</Button>
         {records.readings.length > 0 && <Section title="Đang đọc">{records.readings.slice(0, 4).map(item => <ReadingCard key={item.pageUrl} item={item} onPress={() => openPage(item.pageUrl)} />)}</Section>}
         {listenings.length > 0 && <Section title="Đang nghe">{listenings.slice(0, 3).map(item => <ListeningCard key={trackKey(item.track)} item={item} onPress={() => void resumeAudio(item)} />)}</Section>}
-        {!records.readings.length && !listenings.length && <EmptyState icon="bookmark-outline" title="Chỗ dừng của bạn ở đây">Vị trí đọc, bản audio đang nghe và dấu trang được lưu trên thiết bị. Không cần tạo tài khoản.</EmptyState>}
-        {(records.readings.length > 4 || listenings.length > 3) && <Button secondary icon="time-outline" onPress={() => { setHistory(true); selectTab('saved'); }}>Xem lịch sử gần đây</Button>}
-        <View style={styles.note}><Icon name="phone-portrait-outline" size={19} /><Text style={[ui.small, ui.grow]}>Tiến độ lưu trên thiết bị. Sao lưu trong Cài đặt trước khi đổi máy hoặc gỡ ứng dụng.</Text></View>
+        {!records.readings.length && !listenings.length && <EmptyState icon="bookmark-outline" title="Chưa có tiến độ">Chọn bài để bắt đầu.</EmptyState>}
+        {(records.readings.length > 4 || listenings.length > 3) && <Button secondary icon="time-outline" accessibilityLabel="Xem lịch sử gần đây" onPress={() => { setHistory(true); selectTab('saved'); }}>Lịch sử</Button>}
+        <View style={styles.note}><Icon name="phone-portrait-outline" size={19} /><Text style={[ui.small, ui.grow]}>Tiến độ lưu trên máy · Sao lưu trong Cài đặt</Text></View>
       </ScrollView>}
       {tab === 'saved' && <ScrollView style={ui.page} contentContainerStyle={ui.content}>
         <Text accessibilityRole="header" style={ui.title}>Đã lưu</Text>
-        <View style={styles.switcher}>{[{ value: false, title: 'Dấu trang' }, { value: true, title: 'Gần đây' }].map(item => <Pressable key={item.title} accessibilityRole="tab" accessibilityState={{ selected: history === item.value }}
-          onPress={() => setHistory(item.value)} style={[styles.switch, history === item.value && styles.selectedSwitch]}><Text style={[ui.body, history === item.value && { color: colors.accent, fontWeight: '600' }]}>{item.title}</Text></Pressable>)}</View>
+        <View style={styles.switcher}>{[{ value: false, title: 'Dấu trang', icon: 'bookmark-outline' as const }, { value: true, title: 'Gần đây', icon: 'time-outline' as const }].map(item => <Pressable key={item.title} accessibilityRole="tab" accessibilityLabel={item.title} accessibilityState={{ selected: history === item.value }}
+          onPress={() => setHistory(item.value)} style={[styles.switch, history === item.value && styles.selectedSwitch]}><Icon name={item.icon} size={18} color={history === item.value ? colors.accent : colors.muted} /><Text style={[ui.body, history === item.value && { color: colors.accent, fontWeight: '600' }]}>{item.title}</Text></Pressable>)}</View>
         {!history && (records.bookmarks.length ? records.bookmarks.map(item => <View key={item.pageUrl} style={[ui.card, ui.row]}>
           <Pressable accessibilityRole="button" accessibilityLabel={`Mở ${item.title}`} onPress={() => openPage(item.pageUrl, item.position)} style={[ui.grow, { gap: 6 }]}>
             {item.uid && <Text style={ui.eyebrow}>{item.uid.toUpperCase()}</Text>}<Text style={ui.cardTitle}>{item.title}</Text>
@@ -335,10 +334,10 @@ function Companion({ store }: { store: ProgressStore }) {
             store.toggleBookmark({ url: item.pageUrl, title: item.title, uid: item.uid }); refresh();
             setStorageError(previous => previous?.kind === 'bookmark' ? null : previous);
           } catch { setStorageError({ kind: 'bookmark', message: 'Không thay đổi được dấu trang.' }); } }} />
-        </View>) : <EmptyState icon="bookmark-outline" title="Chưa có dấu trang">Khi đọc một bài, chạm biểu tượng dấu trang ở đầu màn hình để lưu lại.</EmptyState>)}
+        </View>) : <EmptyState icon="bookmark-outline" title="Chưa có dấu trang">Chạm dấu trang khi đọc một bài.</EmptyState>)}
         {history && <>
-          <Section title="Bài đọc gần đây">{records.readings.length ? records.readings.map(item => <ReadingCard key={item.pageUrl} item={item} onPress={() => openPage(item.pageUrl)} />) : <Text style={ui.body}>Chưa có bài đọc đã lưu.</Text>}</Section>
-          <Section title="Audio gần đây">{listenings.length ? listenings.map(item => <ListeningCard key={trackKey(item.track)} item={item} onPress={() => void resumeAudio(item)} />) : <Text style={ui.body}>Chưa có vị trí nghe đã lưu.</Text>}</Section>
+          <Section title="Bài đọc gần đây">{records.readings.length ? records.readings.map(item => <ReadingCard key={item.pageUrl} item={item} onPress={() => openPage(item.pageUrl)} />) : <EmptyState icon="book-outline" title="Chưa có bài đọc">Bài gần đây sẽ hiện ở đây.</EmptyState>}</Section>
+          <Section title="Audio gần đây">{listenings.length ? listenings.map(item => <ListeningCard key={trackKey(item.track)} item={item} onPress={() => void resumeAudio(item)} />) : <EmptyState icon="headset-outline" title="Chưa có audio">Bài nghe gần đây sẽ hiện ở đây.</EmptyState>}</Section>
         </>}
       </ScrollView>}
     </View>
@@ -354,20 +353,26 @@ function Companion({ store }: { store: ProgressStore }) {
       <SafeAreaView style={ui.page}><View style={styles.header}><Text style={styles.headerTitle}>Cài đặt &amp; sao lưu</Text><IconButton icon="close-outline" label="Đóng cài đặt" onPress={() => setSettingsVisible(false)} /></View>
         <ScrollView contentContainerStyle={ui.content}>
           <ListeningSaveNotice playback={playerControls} />
-          <Section title="Giữ lại tiến độ"><Text style={ui.body}>Lưu một bản sao để chuyển sang thiết bị khác hoặc khôi phục sau khi cài lại ứng dụng.</Text>
-            <Button icon="share-outline" onPress={() => void exportProgress()} disabled={backupBusy}>Xuất bản sao lưu</Button>
-            <Button secondary icon="document-outline" onPress={() => void importProgress()} disabled={backupBusy}>Nhập bản sao lưu</Button>
+          <Section title="Sao lưu">
+            <InfoRow icon="documents-outline">Vị trí đọc, nghe và dấu trang</InfoRow>
+            <View style={styles.backupActions}>
+              <Button icon="share-outline" accessibilityLabel="Xuất bản sao lưu" onPress={() => void exportProgress()} disabled={backupBusy}>Xuất</Button>
+              <Button secondary icon="document-outline" accessibilityLabel="Nhập bản sao lưu" onPress={() => void importProgress()} disabled={backupBusy}>Nhập</Button>
+            </View>
             {backupBusy && <ActivityIndicator color={colors.accent} />}
-            <Text style={ui.small}>Nhập bản sao chỉ thêm hoặc cập nhật bản ghi cũ hơn. Tệp chứa lịch sử đọc và nghe của bạn; hãy chọn nơi lưu phù hợp.</Text>
-            <Text style={ui.small}>Nếu trang đọc chưa phản hồi, bản sao dùng vị trí gần nhất đã lưu trên thiết bị. Nhập bản sao dừng audio và đóng bài đang mở để tải lại tiến độ.</Text>
+            <InfoRow icon="git-merge-outline">Nhập gộp, giữ tiến độ mới hơn.</InfoRow>
+            <InfoRow icon="alert-circle-outline">Nhập sẽ dừng audio và đóng bài đang mở.</InfoRow>
           </Section>
-          <Section title="Thư viện ngoại tuyến">
-            <Text style={ui.body}>{offlineDatabase.database.manifest.documentCount.toLocaleString('vi-VN')} bài, {offlineDatabase.database.manifest.segmentCount.toLocaleString('vi-VN')} đoạn, tìm kiếm toàn văn. Nội dung nằm trong gói ứng dụng; không cần tải lần đầu.</Text>
+          <Section title="Ngoại tuyến">
+            <InfoRow icon="cloud-offline-outline">{offlineDatabase.database.manifest.documentCount.toLocaleString('vi-VN')} bài · {offlineDatabase.database.manifest.segmentCount.toLocaleString('vi-VN')} đoạn</InfoRow>
+            <InfoRow icon="search-outline">Tìm kiếm toàn văn trên máy.</InfoRow>
+            <InfoRow icon="headset-outline">Audio cần Internet.</InfoRow>
           </Section>
-          <Section title="Nội dung &amp; riêng tư"><Text style={ui.body}>Pāli, English và bản Việt 2026 cùng mục lục và tìm kiếm được lưu trên thiết bị. Bản Việt hiện hành không được đóng gói vì nguồn đã ghim chưa xác nhận quyền phân phối.</Text>
-            <Text style={ui.body}>Audio phát trực tuyến và cần Internet. Tiến độ đọc, nghe, tùy chọn tự chuyển bài và dấu trang chỉ lưu trên máy.</Text>
-            <Text style={ui.small}>Ảnh minh họa không nằm trong gói ngoại tuyến. Nguồn và giấy phép mở trên website khi có mạng.</Text>
-            <Button secondary icon="open-outline" onPress={() => { setSettingsVisible(false); void Linking.openURL(new URL('credits/', SITE_URL).href); }}>Nguồn &amp; giấy phép</Button>
+          <Section title="Nội dung &amp; riêng tư">
+            <InfoRow icon="book-outline">Pāli, English và Việt 2026 có sẵn trên máy.</InfoRow>
+            <InfoRow icon="globe-outline">Việt hiện hành chỉ đọc trên website. Quyền đóng gói chưa xác nhận.</InfoRow>
+            <InfoRow icon="phone-portrait-outline">Tiến độ lưu trên máy; không đồng bộ.</InfoRow>
+            <Button secondary icon="open-outline" accessibilityLabel="Mở nguồn và giấy phép trên website" onPress={() => { setSettingsVisible(false); void Linking.openURL(new URL('credits/', SITE_URL).href); }}>Nguồn</Button>
           </Section>
           <Text style={ui.small}>Kinh Tạng Pāli · {identity.version}</Text>
         </ScrollView>
@@ -401,6 +406,8 @@ const styles = StyleSheet.create({
   tab: { flex: 1, minHeight: 58, gap: 4, alignItems: 'center', justifyContent: 'center', paddingBottom: 5 },
   tabLabel: { fontSize: 12, lineHeight: 18, color: colors.muted }, selectedLabel: { color: colors.accent, fontWeight: '600' },
   note: { flexDirection: 'row', gap: 10, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 20 },
+  availability: { gap: 4 },
+  backupActions: { flexDirection: 'row', gap: 8 },
   switcher: { flexDirection: 'row', backgroundColor: colors.soft, borderRadius: 4, padding: 3 },
   switch: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' }, selectedSwitch: { backgroundColor: colors.surface, borderRadius: 3 },
 });

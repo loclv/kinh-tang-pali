@@ -119,7 +119,7 @@ jobs:
           working-directory: apps/mobile
           script: |
             adb install -r build/preview/kinh-tang-pali-preview.apk
-            python3 scripts/android-smoke.py --output build/smoke
+            python3 scripts/android-smoke.py --output build/smoke --clear-app-data
       - name: Upload the verified Android preview
         uses: actions/upload-artifact@v7
         with:

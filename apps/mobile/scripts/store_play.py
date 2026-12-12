@@ -30,8 +30,8 @@ LOCALES = {"vi": "vi", "en": "en-US"}  # app-identity key -> Play language
 BASE = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{PACKAGE}"
 UPLOAD = f"https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/{PACKAGE}"
 RELEASE_NOTES = {
-    "vi": "Tự chuyển sang bài nghe kế tiếp ổn định hơn khi ứng dụng chạy nền.",
-    "en-US": "Auto-next now continues more reliably during background playback.",
+    "vi": "Giao diện gọn hơn, dễ tìm bài. Tự chuyển bài ổn định hơn khi phát nền.",
+    "en-US": "A clearer, more compact reader. Background auto-next works more reliably.",
 }
 _token: dict = {}
 
