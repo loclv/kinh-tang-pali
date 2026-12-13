@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Build a signed Google Play bundle (.aab) on this machine.
 #
-#   set -a; source ~/.config/kinh-tang-pali/store.env; set +a
-#   # ANDROID_UPLOAD_KEYSTORE_PASSWORD is required
-#   APP_BUILD_NUMBER=5 scripts/release-android.sh
+#   source the existing store.env for Play API credentials
+#   source the private signing.env from the upload-key backup
+#   set APP_BUILD_NUMBER to the next unused versionCode, then run this script
 #
-# The upload key lives outside the repository (default ~/.config/kinh-tang-pali/upload-keystore.jks)
-# and its password in the mode-0600 store.env file, outside the repository.
+# signing.env supplies ANDROID_UPLOAD_KEYSTORE and ANDROID_UPLOAD_KEYSTORE_PASSWORD.
+# Keep both files and the keystore outside the repository with mode 0600/0700.
 # Google re-signs with the app signing key it holds (Play App Signing); losing the upload key
 # means asking Play support to reset it, so keep a backup of both.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 : "${APP_BUILD_NUMBER:?Set APP_BUILD_NUMBER higher than the last versionCode uploaded to Play}"
-: "${ANDROID_UPLOAD_KEYSTORE_PASSWORD:?Source ~/.config/kinh-tang-pali/store.env first}"
+: "${ANDROID_UPLOAD_KEYSTORE_PASSWORD:?Source the private Android signing.env after store.env}"
 export EXPO_PUBLIC_APP_VARIANT=production
 keystore="${ANDROID_UPLOAD_KEYSTORE:-$HOME/.config/kinh-tang-pali/upload-keystore.jks}"
 [[ -f "$keystore" ]] || { echo "Upload keystore not found: $keystore" >&2; exit 1; }

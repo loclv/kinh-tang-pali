@@ -1,6 +1,6 @@
 {
   "defaultLocale": "vi",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "homeScreenNames": {
     "vi": "Kinh Nikaya",
     "en": "Pali Canon"
@@ -22,6 +22,8 @@
         "",
         "• Bản dịch Việt mới cho năm bộ Nikāya: Trường Bộ, Trung Bộ, Tương Ưng Bộ, Tăng Chi Bộ và Tiểu Bộ.",
         "• Đọc ngoại tuyến từng đoạn Pāli, bản Anh có sẵn và bản Việt 2026 trong năm bộ Nikāya.",
+        "• Giao diện tiếng Việt/English, tự nhận diện ngôn ngữ thiết bị lần đầu và đổi được trong Cài đặt.",
+        "• Mỗi ngày có một gợi ý bài kinh ngắn đã xuất bản, chọn từ thư viện ngoại tuyến.",
         "• Tìm kiếm ngoại tuyến trong toàn bộ văn bản và lọc theo bản.",
         "• Nghe kinh: bản đọc tiếng Việt cho Trường Bộ, Trung Bộ, Tương Ưng Bộ và Tăng Chi Bộ, vẫn phát khi khóa màn hình.",
         "• Chuyển bài trước hoặc bài kế tiếp trong cùng bản nghe; bật hoặc tắt tự chuyển bài. Audio cần Internet.",
@@ -42,13 +44,14 @@
         "Read and listen to the Buddha's discourses from the Pali Canon, with every passage aligned to the original Pāli.",
         "",
         "• Read and search Pāli, available English references and the new Vietnamese translation offline across all five Nikāyas.",
+        "• Find a short published sutta suggestion each day in the offline library.",
         "• Switch between Pāli, available English text and the project's Vietnamese translation, aligned by segment.",
         "• Audio narration of the Dīgha, Majjhima, Saṃyutta and Aṅguttara Nikāyas in Vietnamese, with lock-screen playback.",
         "• Previous and next tracks within the same version, saved listening history and progress, and an auto-next toggle. Audio requires internet.",
         "• Pick up where you left off: reading position, listening position and bookmarks are kept on your device.",
         "• Back up your progress to a file and restore it on a new device.",
         "",
-        "The app's interface and its new translation are in Vietnamese; the Pāli and English texts are shown alongside.",
+        "The interface is available in English and Vietnamese, detected on first launch and changeable in Settings. The project's new translation is in Vietnamese; Pāli and English texts are shown alongside.",
         "",
         "Sources: the Pāli follows SuttaCentral's Mahāsaṅgīti edition; English is translated by Bhikkhu Sujato; the new Vietnamese translation is edited with AI support. Each sutta shows its editorial status and quality review.",
         "References by Thích Minh Châu and Bhikkhu Indacanda stay on the website; redistribution terms are not asserted for the offline app.",

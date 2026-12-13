@@ -63,6 +63,7 @@ const config: ExpoConfig = {
     blockedPermissions: ['android.permission.RECORD_AUDIO'],
   },
   plugins: [
+    ['expo-localization', { supportedLocales: { ios: ['en', 'vi'], android: ['en', 'vi'] } }],
     ['expo-audio', { microphonePermission: false, recordAudioAndroid: false, enableBackgroundPlayback: true, enableBackgroundRecording: false }],
     'expo-sqlite',
     'expo-sharing',

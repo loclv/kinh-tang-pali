@@ -19,6 +19,17 @@ và gap.
 | Vị trí đọc, dấu trang, lịch sử nghe | SQLite trong ứng dụng trên thiết bị |
 | Phát khi khóa màn hình | `expo-audio`, độc lập với vòng đời reader native |
 
+Giao diện hỗ trợ tiếng Anh và tiếng Việt. Lần mở đầu, app chọn ngôn ngữ đầu tiên
+được hệ điều hành ưu tiên mà app hỗ trợ; nếu không có, dùng tiếng Anh. Lựa chọn
+được lưu riêng trên thiết bị và có thể đổi trong Cài đặt. Tùy chọn giao diện
+không nằm trong tệp sao lưu tiến độ. Dữ liệu kinh văn vẫn giữ tiêu đề và văn bản
+theo edition; đổi ngôn ngữ giao diện không dịch hay sửa nội dung kinh.
+
+Home chọn một gợi ý đọc mỗi ngày từ các bài ngắn đã xuất bản có bản dịch dự án
+ngoại tuyến. Việc chọn dựa trên ngày địa phương, không gọi mạng, không ghi lịch
+sử hay chuỗi ngày. Đây là lời gợi ý để khám phá thư viện, không phải lộ trình
+thực hành do hội đồng biên tập xác nhận.
+
 Ứng dụng hiện dùng Expo SDK 58, React 19.3 và React Native 0.88. Các dependency của
 app có lockfile riêng; cài trong `apps/mobile`, không nâng dependency của Astro để
 phục vụ app.
@@ -314,8 +325,10 @@ Tên và nội dung trang cửa hàng theo từng ngôn ngữ nằm ở
 - Build có chữ ký dựng trên máy: `scripts/release-ios.sh` (Xcode, chữ ký phân phối của
   team trong `app.config.ts`) và `scripts/release-android.sh` (AAB ký bằng upload key;
   Google ký lại bằng app signing key qua Play App Signing).
-- Khóa API và upload key nằm **ngoài repo**; script chỉ đọc từ biến môi trường và
-  Keychain, như ghi ở đầu mỗi script. Không commit khóa, mật khẩu hay tệp môi trường.
+- Khóa API và upload key nằm **ngoài repo**. Với Android, `store.env` chứa quyền gọi Play API;
+  `signing.env` riêng lấy từ bản sao lưu khóa chứa đường dẫn keystore và mật khẩu upload.
+  Source `store.env` trước, rồi source `signing.env` để cấu hình chữ ký có hiệu lực.
+  Giữ các tệp ở nơi riêng tư với quyền `0600` và thư mục `0700`. Không commit khóa, mật khẩu hay tệp môi trường.
 - `store_asc.py` điền listing, giá (miễn phí), quốc gia, ảnh chụp và nộp duyệt;
   App Privacy không có API, khai trong App Store Connect. `store_play.py` đẩy listing,
   đồ họa, bundle và bản phát hành production; bản đầu tiên chỉ được để `draft` và gửi

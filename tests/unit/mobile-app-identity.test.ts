@@ -13,11 +13,16 @@ const length = (text: string): number => [...text].length;
 const appConfig = fileURLToPath(new URL('../../apps/mobile/app.config.ts', import.meta.url));
 
 interface LocaleStrings { ios: { CFBundleDisplayName: string }; android: { app_name: string } }
-const resolveConfig = (variant: 'production' | 'preview'): { name: string; version: string; locales: Record<string, LocaleStrings> } =>
+const resolveConfig = (variant: 'production' | 'preview'): {
+  name: string;
+  version: string;
+  locales: Record<string, LocaleStrings>;
+  plugins: unknown[];
+} =>
   JSON.parse(execFileSync(process.execPath, [
     '--import', 'tsx', '--input-type=module', '-e',
     // apps/mobile is CommonJS, so the ESM import wraps module.exports once more.
-    `const m = await import(${JSON.stringify(appConfig)}); const c = m.default?.default ?? m.default; console.log(JSON.stringify({ name: c.name, version: c.version, locales: c.locales }));`,
+    `const m = await import(${JSON.stringify(appConfig)}); const c = m.default?.default ?? m.default; console.log(JSON.stringify({ name: c.name, version: c.version, locales: c.locales, plugins: c.plugins }));`,
   ], { env: { ...process.env, EXPO_PUBLIC_APP_VARIANT: variant, EAS_BUILD_PROFILE: '' }, encoding: 'utf8' }));
 
 test('every store listing fits App Store and Google Play limits', () => {
@@ -87,7 +92,7 @@ test('the store title contains the name shown on the device, as Apple expects', 
 });
 
 test('app config localizes the home-screen name on both platforms and keeps the preview label', () => {
-  const { version: _version, ...production } = resolveConfig('production');
+  const { version: _version, plugins, ...production } = resolveConfig('production');
   assert.deepEqual(production, {
     name: 'Kinh Nikaya',
     locales: {
@@ -95,6 +100,9 @@ test('app config localizes the home-screen name on both platforms and keeps the 
       en: { ios: { CFBundleDisplayName: 'Pali Canon' }, android: { app_name: 'Pali Canon' } },
     },
   });
+  assert.ok(plugins.some(plugin => Array.isArray(plugin) && plugin[0] === 'expo-localization'
+    && JSON.stringify(plugin[1]).includes('"en"') && JSON.stringify(plugin[1]).includes('"vi"')),
+  'system language settings must advertise both supported interface languages');
   const preview = resolveConfig('preview');
   assert.equal(preview.name, 'Kinh Nikaya Preview');
   assert.equal(preview.locales.en.ios.CFBundleDisplayName, 'Pali Canon Preview');
@@ -111,6 +119,12 @@ test('the store version comes from app-identity.json, and the app shows that sam
   assert.ok(!/Kinh Tạng Pāli · \d/.test(app), 'settings must not hard-code a version');
 });
 
+test('English store listing describes the bilingual interface accurately', () => {
+  const english = identity.storeListings.en.description.join('\n');
+  assert.ok(english.includes('interface is available in English and Vietnamese'));
+  assert.ok(!english.includes("app's interface and its new translation are in Vietnamese"));
+});
+
 test('App Store release metadata creates the version before app info and maps what is new by locale', () => {
   const asc = readFileSync(new URL('../../apps/mobile/scripts/store_asc.py', import.meta.url), 'utf8');
   const createVersion = asc.indexOf('(\"version\", set_version)');
@@ -119,4 +133,11 @@ test('App Store release metadata creates the version before app info and maps wh
     'create an editable app version before editing app-wide metadata');
   assert.match(asc, /\"whatsNew\": WHATS_NEW\[locale\]/,
     'App Store whatsNew must use the App Store locale key');
+});
+
+test('App Review notes describe the current Home and Saved navigation', () => {
+  const asc = readFileSync(new URL('../../apps/mobile/scripts/store_asc.py', import.meta.url), 'utf8');
+  assert.ok(asc.includes('Recent reading and listening appear on Home'));
+  assert.ok(asc.includes('bookmarks and full history are under Saved'));
+  assert.ok(!asc.includes(`tabs 'Đang đọc' / 'Đang nghe'`));
 });

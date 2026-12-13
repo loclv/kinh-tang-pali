@@ -12,6 +12,21 @@ test('reading positions survive a store restart and normalize query/hash without
   assert.deepEqual(new ProgressStore(backend).getReading(position.pageUrl), { ...position, updatedAt: 100 });
 });
 
+test('app language preference persists locally and is not included in progress backups', () => {
+  const backend = new MemoryBackend();
+  const store = new ProgressStore(backend, () => 42);
+  assert.equal(store.getAppLanguage(), null);
+  store.setAppLanguage('en');
+  assert.equal(new ProgressStore(backend).getAppLanguage(), 'en');
+
+  const restored = new ProgressStore(new MemoryBackend());
+  restored.importSnapshot(store.exportSnapshot(), siteUrl);
+  assert.equal(restored.getAppLanguage(), null);
+
+  backend.put('preference', 'app-language', '"fr"', 43);
+  assert.equal(store.getAppLanguage(), null);
+});
+
 test('reading, bookmarks, audio variants and changed recordings remain independent', () => {
   const store = new ProgressStore(new MemoryBackend(), () => 100);
   const original = track();
