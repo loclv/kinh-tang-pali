@@ -134,3 +134,10 @@ test('App Store release metadata creates the version before app info and maps wh
   assert.match(asc, /\"whatsNew\": WHATS_NEW\[locale\]/,
     'App Store whatsNew must use the App Store locale key');
 });
+
+test('App Review notes describe the current Home and Saved navigation', () => {
+  const asc = readFileSync(new URL('../../apps/mobile/scripts/store_asc.py', import.meta.url), 'utf8');
+  assert.ok(asc.includes('Recent reading and listening appear on Home'));
+  assert.ok(asc.includes('bookmarks and full history are under Saved'));
+  assert.ok(!asc.includes(`tabs 'Đang đọc' / 'Đang nghe'`));
+});
