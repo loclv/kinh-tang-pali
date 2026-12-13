@@ -8,6 +8,7 @@ import {
   type PageInfo,
   type ReadingPosition,
 } from '../../../src/lib/native/protocol';
+import type { AppLanguage } from './localization';
 
 export type RecordKind = 'reading' | 'listening' | 'bookmark' | 'preference';
 
@@ -97,6 +98,21 @@ function parse<T>(value: string, validate: (input: unknown) => input is T): T {
 
 export class ProgressStore {
   constructor(private backend: ProgressBackend, private now: () => number = Date.now) {}
+
+  getAppLanguage(): AppLanguage | null {
+    const value = this.backend.get('preference', 'app-language');
+    if (value === null) return null;
+    try {
+      const parsed: unknown = JSON.parse(value);
+      return parsed === 'en' || parsed === 'vi' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  setAppLanguage(language: AppLanguage): void {
+    this.backend.put('preference', 'app-language', JSON.stringify(language), this.now());
+  }
 
   getAutoNext(): boolean {
     const value = this.backend.get('preference', 'auto-next');

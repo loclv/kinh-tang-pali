@@ -8,6 +8,8 @@ import {
 import { colors } from './theme';
 import { Button, Icon, ui } from './ui';
 import { ReaderSession } from './reader-session';
+import { useLanguage } from './LanguageProvider';
+import { translateError } from './localization';
 
 export interface ReaderHandle { capture(): Promise<boolean>; suspend(): void; goBack(): void; reload(): void; }
 interface Props {
@@ -31,6 +33,7 @@ function safeScript(message: NativeMessage): string {
 /** Retained under the native tabs so audio and browser history survive a visit
  * to the saved-progress screen. All scripture is still rendered by Astro. */
 export const ReaderView = forwardRef<ReaderHandle, Props>(function ReaderView(props, ref) {
+  const { language, t } = useLanguage();
   // WebView 14 defaults its extra-props generic to undefined; an explicit object
   // keeps its prop intersection usable with strict TypeScript null checks.
   const web = useRef<WebView<object>>(null);
@@ -83,7 +86,7 @@ export const ReaderView = forwardRef<ReaderHandle, Props>(function ReaderView(pr
   const navigation = (state: WebViewNavigation) => {
     if (!bridge.isCurrentDocument(state.url)) return;
     props.onNavigation(state.canGoBack);
-    if (!state.loading) props.onPage({ url: state.url, title: state.title || 'Thư viện', uid: null });
+    if (!state.loading) props.onPage({ url: state.url, title: state.title || t('library.title'), uid: null });
   };
   const beginLoad = (event: { nativeEvent: WebViewNavigation }) => {
     if (!isTrustedPageUrl(event.nativeEvent.url, props.siteUrl)) return;
@@ -135,19 +138,19 @@ export const ReaderView = forwardRef<ReaderHandle, Props>(function ReaderView(pr
       mixedContentMode="never" allowFileAccess={false} allowUniversalAccessFromFileURLs={false}
       javaScriptCanOpenWindowsAutomatically={false} sharedCookiesEnabled={false}
       applicationNameForUserAgent={COMPANION_USER_AGENT}
-      accessibilityLabel="Thư viện kinh văn"
+      accessibilityLabel={t('webReader.title')}
     />
-    {loading && <View style={styles.loading}><ActivityIndicator color={colors.accent} /><Text style={ui.small}>Đang mở thư viện…</Text></View>}
+    {loading && <View style={styles.loading}><ActivityIndicator color={colors.accent} /><Text style={ui.small}>{t('webReader.loading')}</Text></View>}
     {!loading && !connected && bridgeMissing && !error && <View style={styles.bridgeNotice}>
       <Icon name="information-circle-outline" size={18} />
-      <Text style={[ui.small, ui.grow]}>Trang này chưa kết nối với ứng dụng. Vị trí đọc sẽ được lưu sau khi website cập nhật.</Text>
+      <Text style={[ui.small, ui.grow]}>{t('webReader.bridgeNotice')}</Text>
     </View>}
     {error && <View style={styles.failure}><View style={ui.content}>
       <Icon name="cloud-offline-outline" size={42} />
-      <Text accessibilityRole="header" style={ui.sectionTitle}>Chưa mở được bài đọc</Text>
-      <Text accessibilityRole="alert" style={ui.body}>{error}</Text>
-      <Text style={ui.body}>Thư viện cần kết nối mạng. Dấu trang và vị trí đã lưu trên thiết bị vẫn còn.</Text>
-      <Button icon="refresh-outline" onPress={() => { props.onNavigationStart?.(); setError(null); reloadPage(); }}>Thử lại</Button>
+      <Text accessibilityRole="header" style={ui.sectionTitle}>{t('webReader.couldNotOpen')}</Text>
+      <Text accessibilityRole="alert" style={ui.body}>{translateError(language, error)}</Text>
+      <Text style={ui.body}>{t('webReader.internetRequired')}</Text>
+      <Button icon="refresh-outline" onPress={() => { props.onNavigationStart?.(); setError(null); reloadPage(); }}>{t('common.retry')}</Button>
     </View></View>}
   </View>;
 });

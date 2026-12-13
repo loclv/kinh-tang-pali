@@ -19,6 +19,17 @@ và gap.
 | Vị trí đọc, dấu trang, lịch sử nghe | SQLite trong ứng dụng trên thiết bị |
 | Phát khi khóa màn hình | `expo-audio`, độc lập với vòng đời reader native |
 
+Giao diện hỗ trợ tiếng Anh và tiếng Việt. Lần mở đầu, app chọn ngôn ngữ đầu tiên
+được hệ điều hành ưu tiên mà app hỗ trợ; nếu không có, dùng tiếng Anh. Lựa chọn
+được lưu riêng trên thiết bị và có thể đổi trong Cài đặt. Tùy chọn giao diện
+không nằm trong tệp sao lưu tiến độ. Dữ liệu kinh văn vẫn giữ tiêu đề và văn bản
+theo edition; đổi ngôn ngữ giao diện không dịch hay sửa nội dung kinh.
+
+Home chọn một gợi ý đọc mỗi ngày từ các bài ngắn đã xuất bản có bản dịch dự án
+ngoại tuyến. Việc chọn dựa trên ngày địa phương, không gọi mạng, không ghi lịch
+sử hay chuỗi ngày. Đây là lời gợi ý để khám phá thư viện, không phải lộ trình
+thực hành do hội đồng biên tập xác nhận.
+
 Ứng dụng hiện dùng Expo SDK 58, React 19.3 và React Native 0.88. Các dependency của
 app có lockfile riêng; cài trong `apps/mobile`, không nâng dependency của Astro để
 phục vụ app.

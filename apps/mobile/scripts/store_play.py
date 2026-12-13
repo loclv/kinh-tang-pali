@@ -21,6 +21,11 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+try:
+    from .store_media import screenshot_files
+except ImportError:  # Executed as a script from apps/mobile.
+    from store_media import screenshot_files
+
 import jwt  # PyJWT
 
 PACKAGE = "io.github.streamentry.kinhtangpali"
@@ -30,14 +35,21 @@ LOCALES = {"vi": "vi", "en": "en-US"}  # app-identity key -> Play language
 BASE = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{PACKAGE}"
 UPLOAD = f"https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/{PACKAGE}"
 RELEASE_NOTES = {
-    "vi": "Giao diện gọn hơn, dễ tìm bài. Tự chuyển bài ổn định hơn khi phát nền.",
-    "en-US": "A clearer, more compact reader. Background auto-next works more reliably.",
+    "vi": "Có gợi ý bài kinh ngắn mỗi ngày. Giao diện tự nhận diện Anh/Việt lần đầu; đổi trong Cài đặt.",
+    "en-US": "Get a short sutta suggestion each day. English/Vietnamese is detected on first launch; change it in Settings.",
 }
 _token: dict = {}
 
 
 class PlayError(RuntimeError):
     pass
+
+
+def listing_screenshots(media: Path, group: str, language_key: str) -> list[Path]:
+    locale = LOCALES.get(language_key)
+    if locale is None:
+        raise PlayError(f"unsupported Play listing language {language_key}")
+    return screenshot_files(media, group, locale)
 
 
 def token() -> str:
@@ -81,11 +93,11 @@ def publish(media: Path, version_code: int, status: str) -> None:
     urls = IDENTITY["urls"]
     call("PUT", f"{base}/details", {"defaultLanguage": LOCALES[IDENTITY["defaultLocale"]],
                                     "contactEmail": urls["contactEmail"], "contactWebsite": urls["support"]})
-    phone = sorted((media / "android-phone").glob("*.png"))
-    tablet = sorted((media / "android-tablet-10").glob("*.png"))
-    if len(phone) < 2:
-        raise PlayError("Play needs at least two phone screenshots")
     for key, lang in LOCALES.items():
+        phone = listing_screenshots(media, "android-phone", key)
+        tablet = listing_screenshots(media, "android-tablet-10", key)
+        if len(phone) < 2:
+            raise PlayError(f"Play needs at least two phone screenshots for {lang}")
         listing = IDENTITY["storeListings"][key]
         call("PUT", f"{base}/listings/{lang}", {"language": lang, "title": listing["title"],
                                                 "shortDescription": listing["shortDescription"],
@@ -93,6 +105,10 @@ def publish(media: Path, version_code: int, status: str) -> None:
         images = {"icon": [media / "play/icon-512.png"], "featureGraphic": [media / "play/feature-1024x500.png"],
                   "phoneScreenshots": phone[:8], "tenInchScreenshots": tablet[:8]}
         for kind, files in images.items():
+            # No tablet replacement is provided: keep any existing Play tablet
+            # gallery instead of deleting it as a side effect of this release.
+            if kind == "tenInchScreenshots" and not files:
+                continue
             call("DELETE", f"{base}/listings/{lang}/{kind}")
             for file in files:
                 call("POST", f"{upload}/listings/{lang}/{kind}?uploadType=media", raw=_png(file),

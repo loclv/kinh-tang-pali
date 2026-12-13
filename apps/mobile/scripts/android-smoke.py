@@ -73,15 +73,68 @@ def find_accessibility_prefix(root: ET.Element, package: str, prefix: str) -> ET
     return min(matches, key=lambda item: item[0])[1] if matches else None
 
 
-def find_play_button_with_visible_info(root: ET.Element, package: str) -> ET.Element | None:
+def find_play_button_with_visible_info(root: ET.Element, package: str, play_label: str, info_label: str) -> ET.Element | None:
     for node in native_nodes(root, package):
         label = node.get("content-desc", "")
-        if not normalized(label).startswith("phát "):
+        if not normalized(label).startswith(normalized(play_label) + " "):
             continue
-        info_label = f"Xem thông tin {label.removeprefix('Phát ')}"
-        if find_label(root, package, info_label) is not None:
+        version = label[len(play_label) + 1:]
+        details = f"{info_label} {version}"
+        if find_label(root, package, details) is not None:
             return node
     return None
+
+
+LANGUAGE_COPY = {
+    "en": {
+        "home_title": "Read", "home_tab": "Home", "settings": "Settings and backup", "open_library": "Open library",
+        "saved": "Saved", "offline": "offline", "audio_online": "Audio · internet required",
+        "no_progress": "No progress yet", "choose_sutta": "Choose a sutta", "settings_title": "Settings & backup",
+        "daily_title": "Today's reading", "daily_subtitle": "Short sutta · offline",
+        "language": "Language", "backup": "Backup", "offline_heading": "Offline", "export": "Export",
+        "import": "Import", "current_vi_online": "Current Vietnamese text is available on the website only; redistribution rights are not confirmed.",
+        "english": "English", "vietnamese": "Tiếng Việt", "english_selected": "English interface selected",
+        "vietnamese_selected": "Vietnamese interface selected", "close_settings": "Close settings",
+        "library_title": "Five Nikāyas", "library_search": "Search all sutta text",
+        "search_placeholder": "Search Pāli, English, or Vietnamese", "clear_search": "Clear search",
+        "middle_discourses": "Middle Discourses", "sutta_text": "SUTTA TEXT",
+        "sutta_title": "Kinh Pháp Môn Căn Bản", "reader_layer": "Vietnamese 2026", "listen": "Listen",
+        "bookmarks": "Bookmarks", "recent": "Recent", "audio_header": "AUDIO", "play": "Play",
+        "show_details_prefix": "Show details for", "hide_details_prefix": "Hide details for",
+        "listening": "LISTENING", "playback_position": "Playback position", "auto_next": "Auto-next",
+        "auto_next_toggle": "Automatically play the next audio track", "pause": "Pause",
+        "queue_marker": "remaining ·", "playback_rate": "Playback speed 1.15×",
+        "continue_reading_prefix": "Continue reading",
+    },
+    "vi": {
+        "home_title": "Đọc", "home_tab": "Trang chủ", "settings": "Cài đặt và sao lưu", "open_library": "Mở thư viện",
+        "saved": "Đã lưu", "offline": "ngoại tuyến", "audio_online": "Audio · cần mạng",
+        "no_progress": "Chưa có tiến độ", "choose_sutta": "Chọn bài", "settings_title": "Cài đặt & sao lưu",
+        "daily_title": "Bài đọc hôm nay", "daily_subtitle": "Bài kinh ngắn · ngoại tuyến",
+        "language": "Ngôn ngữ", "backup": "Sao lưu", "offline_heading": "Ngoại tuyến", "export": "Xuất",
+        "import": "Nhập", "current_vi_online": "Việt hiện hành chỉ trên website. Quyền đóng gói chưa xác nhận.",
+        "english": "English", "vietnamese": "Tiếng Việt", "english_selected": "Đã chọn giao diện tiếng Anh",
+        "vietnamese_selected": "Đã chọn giao diện tiếng Việt", "close_settings": "Đóng cài đặt",
+        "library_title": "Năm bộ Nikāya", "library_search": "Tìm trong toàn bộ kinh văn",
+        "search_placeholder": "Tìm Pāli, English, Việt", "clear_search": "Xóa từ khóa", "middle_discourses": "Trung Bộ",
+        "sutta_text": "KINH VĂN",
+        "sutta_title": "Kinh Pháp Môn Căn Bản", "reader_layer": "Việt 2026", "listen": "Nghe",
+        "bookmarks": "Dấu trang", "recent": "Gần đây", "audio_header": "BẢN NGHE", "play": "Phát",
+        "show_details_prefix": "Xem thông tin", "hide_details_prefix": "Ẩn thông tin",
+        "listening": "ĐANG NGHE", "playback_position": "Vị trí phát", "auto_next": "Tự chuyển",
+        "auto_next_toggle": "Tự chuyển sang bài nghe kế tiếp", "pause": "Tạm dừng",
+        "queue_marker": "bài ·", "playback_rate": "Tốc độ 1.15×",
+        "continue_reading_prefix": "Đọc tiếp",
+    },
+}
+
+
+def language_from_locales(value: str) -> str:
+    for tag in re.split(r"[,;:]", value):
+        code = tag.strip().replace("_", "-").split("-", 1)[0].lower()
+        if code in ("en", "vi"):
+            return code
+    return "en"
 
 
 def bounds(node: ET.Element) -> tuple[int, int, int, int] | None:
@@ -137,6 +190,8 @@ class Smoke:
         self.output.mkdir(parents=True, exist_ok=True)
         self.deadline = time.monotonic() + args.timeout
         self.serial = args.serial or os.environ.get("ANDROID_SERIAL")
+        self.language = "en"
+        self.device_locale = ""
         self.connected = False
         self.airplane_enabled = False
         self.logcat = None
@@ -184,8 +239,36 @@ class Smoke:
             raise SmokeFailure("Selected Android device is not ready.")
         self.connected = True
         self.report["serial"] = self.serial
+        try:
+            app_locales = self.command("shell", "cmd", "locale", "get-app-locales", self.args.package).decode(
+                "utf-8", errors="replace"
+            )
+            match = re.search(r"\bare\s*(.*)$", app_locales.strip())
+            self.device_locale = match.group(1).strip().strip("[]") if match else ""
+        except SmokeFailure:
+            self.device_locale = ""
+        if not self.device_locale:
+            self.device_locale = self.command("shell", "settings", "get", "system", "system_locales").decode(
+                "utf-8", errors="replace"
+            ).strip()
+        if not self.device_locale or self.device_locale.lower() in ("null", "unknown"):
+            self.device_locale = self.command("shell", "getprop", "persist.sys.locale").decode(
+                "utf-8", errors="replace"
+            ).strip()
+        if not self.device_locale:
+            self.device_locale = self.command("shell", "getprop", "ro.product.locale").decode(
+                "utf-8", errors="replace"
+            ).strip()
+        self.language = language_from_locales(self.device_locale)
+        self.report["language_detection"] = {
+            "device_locale": self.device_locale or "und",
+            "expected_first_launch_language": self.language,
+        }
         if not self.command("shell", "pm", "path", self.args.package).strip().startswith(b"package:"):
             raise SmokeFailure(f"Package {self.args.package} is not installed; run adb install first.")
+
+    def copy(self, key: str) -> str:
+        return LANGUAGE_COPY[self.language][key]
 
     def start_logs(self):
         self.logfile = (self.output / "logcat.txt").open("wb")
@@ -217,8 +300,8 @@ class Smoke:
 
     def dump(self, cleanup: bool = False) -> tuple[ET.Element, bytes]:
         remote = "/data/local/tmp/kinh-tang-pali-smoke.xml"
-        self.command("shell", "uiautomator", "dump", "--compressed", remote, timeout=15, cleanup=cleanup)
-        xml = self.command("exec-out", "cat", remote, timeout=5, cleanup=cleanup)
+        self.command("shell", "uiautomator", "dump", "--compressed", remote, timeout=30, cleanup=cleanup)
+        xml = self.command("exec-out", "cat", remote, timeout=30, cleanup=cleanup)
         root = ET.fromstring(xml)
         (self.output / "last-ui.xml").write_bytes(xml)
         return root, xml
@@ -299,7 +382,10 @@ class Smoke:
             value for node in native_nodes(root, self.args.package)
             for value in (node.get("text", ""), node.get("content-desc", ""))
         ))
-        unwanted = ("đang chuẩn bị thư viện ngoại tuyến", "đang lưu thư viện trên thiết bị", "downloading scripture")
+        unwanted = (
+            "đang chuẩn bị thư viện ngoại tuyến", "đang lưu thư viện trên thiết bị",
+            "preparing the offline library", "saving library to this device", "downloading scripture",
+        )
         found = [label for label in unwanted if label in text]
         if found:
             raise SmokeFailure("The reader showed a first-run download/preparation state: " + ", ".join(found))
@@ -387,17 +473,38 @@ class Smoke:
         if self.args.clear_app_data:
             if self.args.package != "io.github.streamentry.kinhtangpali.preview":
                 raise SmokeFailure("--clear-app-data is allowed only for the preview app package.")
-            cleared = self.command("shell", "pm", "clear", self.args.package).strip()
+            cleared = self.command("shell", "pm", "clear", self.args.package, timeout=60).strip()
             if cleared != b"Success":
                 raise SmokeFailure(f"Could not reset app data for a fresh offline launch: {cleared!r}")
             self.report["fresh_app_data_cleared"] = True
         first_launch = time.monotonic()
         self.launch("launch")
-        home = self.wait_for("01-home", "Tiếp tục", "Cài đặt và sao lưu", "Mở thư viện", "Đã lưu", "ngoại tuyến", "Audio · cần mạng", "Chưa có tiến độ", "Chọn bài")
+        home = self.wait_for(
+            "01-home", self.copy("home_title"), self.copy("home_tab"), self.copy("settings"), self.copy("open_library"),
+            self.copy("saved"), self.copy("offline"), self.copy("audio_online"), self.copy("no_progress"),
+            self.copy("choose_sutta"),
+        )
         self.assert_no_first_run_download(home)
         self.report["first_launch_seconds"] = round(time.monotonic() - first_launch, 2)
-        self.tap(home, "Cài đặt và sao lưu")
-        settings = self.wait_for("02-settings", "Cài đặt & sao lưu", "Sao lưu", "Ngoại tuyến", "Xuất bản sao lưu", "Nhập bản sao lưu", "Việt hiện hành chỉ đọc trên website")
+        self.report["language_detection"]["first_launch_ui"] = self.language
+        self.tap(home, self.copy("settings"))
+        settings = self.wait_for(
+            "02-settings", self.copy("settings_title"), self.copy("language"), self.copy("backup"),
+            self.copy("offline_heading"), self.copy("export"), self.copy("import"),
+            self.copy("english"), self.copy("vietnamese"),
+        )
+        initial_selected = self.copy("english_selected" if self.language == "en" else "vietnamese_selected")
+        settings = self.wait_for_selected("02-language-auto-selected", initial_selected)
+        if self.language != "vi":
+            self.tap(settings, LANGUAGE_COPY["en"]["vietnamese"])
+            self.language = "vi"
+            settings = self.wait_for(
+                "02-language-manual-vietnamese", self.copy("settings_title"), self.copy("language"), self.copy("backup"),
+            )
+            self.wait_for_selected("02-language-vietnamese-selected", self.copy("vietnamese_selected"))
+        else:
+            self.report["checks"].append({"name": "02-language-auto-vietnamese", "selected": "vi"})
+        self.report["language_detection"]["language_after_explicit_selection"] = self.language
         self.tap(settings, "Xuất bản sao lưu")
         self.screenshot("02a-export-share")
         settings = self.dismiss_external_surface("02a-settings-after-export", "Cài đặt & sao lưu", "Sao lưu")
@@ -407,9 +514,9 @@ class Smoke:
         settings = self.dismiss_external_surface("02b-settings-after-cancel-import", "Cài đặt & sao lưu", "Sao lưu")
         settings = self.wait_for("02bb-settings-ready-after-cancel-import", "Sao lưu", "Xuất bản sao lưu", "Nhập bản sao lưu")
         self.tap(settings, "Đóng cài đặt")
-        home = self.wait_for("03-home-after-settings", "Tiếp tục", "Đã lưu")
+        home = self.wait_for("03-home-after-settings", "Đọc", "Đã lưu")
         self.tap(home, "Đã lưu")
-        saved = self.wait_for("04-saved", "Dấu trang", "Gần đây", "Tiếp tục", "Chưa có dấu trang")
+        saved = self.wait_for("04-saved", "Dấu trang", "Gần đây", "Trang chủ", "Chưa có dấu trang")
         if find_label(saved, self.args.package, "Chưa có dấu trang") is not None:
             self.report["checks"].append({"name": "04-saved-empty-bookmarks"})
             self.snapshot("04a-saved-empty-bookmarks", self.dump()[1])
@@ -417,8 +524,15 @@ class Smoke:
         saved = self.wait_for("04b-saved-recent", "Bài đọc gần đây", "Audio gần đây", "Chưa có bài đọc", "Chưa có audio")
         self.tap(saved, "Dấu trang")
         saved = self.wait_for("04c-saved-bookmarks", "Dấu trang", "Gần đây")
-        self.tap(saved, "Tiếp tục")
-        home = self.wait_for("05-home-after-saved", "Tiếp tục", "Mở thư viện")
+        self.tap(saved, "Trang chủ")
+        home = self.wait_for("05-home-after-saved", "Đọc", "Mở thư viện")
+        daily = self.wait_for("05a-daily-reading", self.copy("daily_title"), self.copy("daily_subtitle"))
+        self.tap(daily, self.copy("daily_title"))
+        daily_reader = self.wait_for("05b-daily-reading-opened", "Đoạn")
+        self.tap(daily_reader, "Quay lại")
+        library = self.wait_for("05c-library-after-daily", "Năm bộ Nikāya")
+        self.tap(library, "Trang chủ")
+        home = self.wait_for("05d-home-after-daily", "Đọc", "Mở thư viện")
         self.tap(home, "Mở thư viện")
         library = self.wait_for("06-library-offline", "Năm bộ Nikāya", "Tìm trong toàn bộ kinh văn", "Kinh Pháp Môn Căn Bản")
         self.assert_no_first_run_download(library)
@@ -484,7 +598,7 @@ class Smoke:
         self.report["bookmark"] = {"observed_label": label}
         # A force-stop is a real process restart without clearing SQLite.
         self.launch("relaunch")
-        home = self.wait_for("12-home-after-restart", "Tiếp tục", "Đã lưu")
+        home = self.wait_for("12-home-after-restart", "Đọc", "Đã lưu")
         self.tap(home, "Đã lưu")
         saved = self.wait_for("13-bookmark-after-restart", "Dấu trang", label)
         self.tap(saved, "Gần đây")
@@ -497,38 +611,88 @@ class Smoke:
         # Switch back to Home without using browser history or a network redirect.
         reader = self.dump()[0]
         self.tap(reader, "Quay lại")
-        library = self.wait_for("16-library-before-home", "Năm bộ Nikāya", "Tiếp tục")
-        self.tap(library, "Tiếp tục")
-        self.wait_for("17-final-home", "Tiếp tục", "Cài đặt và sao lưu")
+        library = self.wait_for("16-library-before-home", "Năm bộ Nikāya", "Trang chủ")
+        self.tap(library, "Trang chủ")
+        self.wait_for("17-final-home", "Đọc", "Cài đặt và sao lưu")
         self.assert_alive()
+        self.exercise_english_ui()
         self.exercise_background_auto_next()
+
+    def exercise_english_ui(self):
+        home = self.dump()[0]
+        self.tap(home, "Cài đặt và sao lưu")
+        settings = self.wait_for(
+            "17a-language-settings-vi", "Cài đặt & sao lưu", "Ngôn ngữ", "Sao lưu", "Ngoại tuyến",
+        )
+        self.tap(settings, "English")
+        self.language = "en"
+        settings = self.wait_for(
+            "17b-language-settings-en", "Settings & backup", "Language", "Backup", "Offline",
+        )
+        self.wait_for_selected("17c-language-english-selected", "English interface selected")
+        self.command("shell", "input", "swipe", "500", "1800", "500", "500", "350")
+        self.wait_for(
+            "17c-settings-content-rights-en", "Content & privacy",
+            "Current Vietnamese text is available on the website only; redistribution rights are not confirmed.",
+        )
+        self.tap(settings, "Close settings")
+        home = self.wait_for(
+            "17d-home-en", "Read", "Home", "Settings and backup", "Open library", "Saved",
+            "offline", "Audio · internet required", "Choose a sutta", "Today's reading",
+        )
+        self.tap(home, "Open library")
+        library = self.wait_for("17e-library-en", "Five Nikāyas", "Search all sutta text", "Kinh Pháp Môn Căn Bản")
+        self.tap(library, "Middle Discourses")
+        library = self.wait_for_selected("17f-library-middle-discourses-en", "Middle Discourses")
+        self.tap(library, "Kinh Pháp Môn Căn Bản")
+        reader = self.wait_for("17g-reader-en", "Kinh Pháp Môn Căn Bản", "Passage mn1:")
+        self.command("shell", "input", "swipe", "500", "450", "500", "1450", "350")
+        reader = self.wait_for(
+            "17h-reader-controls-en", "Kinh Pháp Môn Căn Bản", "Pāli", "English", "Vietnamese 2026",
+            "Decrease text size", "Increase text size", "Listen",
+        )
+        self.tap(reader, "Back")
+        library = self.wait_for("17i-library-after-reader-en", "Five Nikāyas", "Saved")
+        self.tap(library, "Saved")
+        saved = self.wait_for("17j-saved-en", "Saved", "Bookmarks", "Recent")
+        self.tap(saved, "Home")
+        self.wait_for("17k-home-before-en-restart", "Read", "Settings and backup")
+        self.launch("17-language-relaunch")
+        self.wait_for("17l-home-en-persisted", "Read", "Home", "Settings and backup", "Open library", "Saved")
+        self.report["language_switch"] = {
+            "detected_on_first_launch": self.report["language_detection"]["first_launch_ui"],
+            "manual_selection": "en",
+            "persisted_after_force_stop": True,
+        }
 
     def exercise_background_auto_next(self):
         # Text was exercised in Airplane Mode. Audio is intentionally streamed.
         self.set_airplane_mode(False)
         home = self.dump()[0]
-        self.tap(home, "Mở thư viện")
-        library = self.wait_for("18-audio-library", "Năm bộ Nikāya", "Tìm trong toàn bộ kinh văn")
-        self.tap(library, "Tìm trong toàn bộ kinh văn")
+        self.tap(home, self.copy("open_library"))
+        library = self.wait_for("18-audio-library", self.copy("library_title"), self.copy("library_search"))
+        self.tap(library, self.copy("library_search"))
         # Reuse the visible clear control if the query is still present.
         library = self.dump()[0]
-        if find_label(library, self.args.package, "Xóa từ khóa") is not None:
-            self.tap(library, "Xóa từ khóa")
+        if find_label(library, self.args.package, self.copy("clear_search")) is not None:
+            self.tap(library, self.copy("clear_search"))
             library = self.dump()[0]
-            self.tap(library, "Tìm trong toàn bộ kinh văn")
+            self.tap(library, self.copy("library_search"))
         self.command("shell", "input", "text", "mn2")
-        library = self.wait_for("19-audio-search-mn2", "Mở MN2")
-        self.tap(library, "Mở MN2")
+        library = self.wait_for("19-audio-search-mn2", f"{self.copy('open_library').split()[0]} MN2")
+        self.tap(library, f"{self.copy('open_library').split()[0]} MN2")
         reader = self.wait_for("20-audio-reader-mn2", "MN2")
-        self.tap(reader, "Nghe")
-        choices = self.wait_for("21-audio-versions", "BẢN NGHE", "Phát")
-        version_button = find_play_button_with_visible_info(choices, self.args.package)
+        self.tap(reader, self.copy("listen"))
+        choices = self.wait_for("21-audio-versions", self.copy("audio_header"), self.copy("play"))
+        version_button = find_play_button_with_visible_info(
+            choices, self.args.package, self.copy("play"), self.copy("show_details_prefix"),
+        )
         if version_button is None:
             raise SmokeFailure("No visible audio version exposes its information control.")
         label = version_button.get("content-desc", "")
-        version_label = label.removeprefix("Phát ")
-        info_label = f"Xem thông tin {version_label}"
-        expanded_info_label = f"Ẩn thông tin {version_label}"
+        version_label = label.removeprefix(f"{self.copy('play')} ")
+        info_label = f"{self.copy('show_details_prefix')} {version_label}"
+        expanded_info_label = f"{self.copy('hide_details_prefix')} {version_label}"
         if find_label(choices, self.args.package, info_label) is None:
             raise SmokeFailure("Audio version details control is missing.")
         self.tap(choices, info_label)
@@ -538,37 +702,42 @@ class Smoke:
         self.tap(choices, label)
 
         player = self.wait_for(
-            "22-player-mn2", "MN2 · KINH VĂN", "Vị trí phát", "Tự chuyển", "Tạm dừng", timeout=60
+            "22-player-mn2", f"MN2 · {self.copy('sutta_text')}",
+            self.copy("playback_position"), self.copy("auto_next"), self.copy("pause"), timeout=60
         )
-        if find_label(player, self.args.package, "Xem thông tin bản nghe") is not None:
-            self.tap(player, "Xem thông tin bản nghe")
-            player = self.wait_for("22-player-details-open", "Ẩn thông tin bản nghe")
-            self.tap(player, "Ẩn thông tin bản nghe")
-            player = self.wait_for("22-player-details-closed", "Xem thông tin bản nghe")
-        queue = find_label(player, self.args.package, "bài ·")
+        show_details = "Show audio details" if self.language == "en" else "Xem thông tin bản nghe"
+        hide_details = "Hide audio details" if self.language == "en" else "Ẩn thông tin bản nghe"
+        if find_label(player, self.args.package, show_details) is not None:
+            self.tap(player, show_details)
+            player = self.wait_for("22-player-details-open", hide_details)
+            self.tap(player, hide_details)
+            player = self.wait_for("22-player-details-closed", show_details)
+        queue = find_label(player, self.args.package, self.copy("queue_marker"))
         if queue is None:
             raise SmokeFailure("MN2 audio opened without a queued next track; auto-next cannot be verified.")
-        toggle = find_label(player, self.args.package, "Tự chuyển sang bài nghe kế tiếp")
+        toggle = find_label(player, self.args.package, self.copy("auto_next_toggle"))
         if toggle is None:
             raise SmokeFailure("The auto-next switch is missing from the player.")
         if toggle.get("checked") != "true":
-            self.tap(player, "Tự chuyển sang bài nghe kế tiếp")
-            player = self.wait_for("22-player-mn2-auto-next", "Tự chuyển", "Tạm dừng")
-            toggle = find_label(player, self.args.package, "Tự chuyển sang bài nghe kế tiếp")
+            self.tap(player, self.copy("auto_next_toggle"))
+            player = self.wait_for("22-player-mn2-auto-next", self.copy("auto_next"), self.copy("pause"))
+            toggle = find_label(player, self.args.package, self.copy("auto_next_toggle"))
         if toggle is None or toggle.get("checked") != "true":
             raise SmokeFailure("Could not enable auto-next for the background playback check.")
 
-        rate = find_label(player, self.args.package, "Tốc độ 1.15")
+        rate = find_label(player, self.args.package, self.copy("playback_rate"))
         if rate is None:
             raise SmokeFailure("Playback speed controls are missing.")
-        self.tap(player, "Tốc độ 1.15")
+        self.tap(player, self.copy("playback_rate"))
         player = self.wait_for_media_speed("22a-player-rate", 1.15)
-        if not any("bài nghe trước" in normalized(node.get("content-desc", "")) for node in native_nodes(player, self.args.package)):
+        previous = "previous audio track" if self.language == "en" else "bài nghe trước"
+        next_track = "next audio track" if self.language == "en" else "bài nghe kế tiếp"
+        if not any(previous in normalized(node.get("content-desc", "")) for node in native_nodes(player, self.args.package)):
             raise SmokeFailure("Previous-track control is missing from the player.")
-        if not any("bài nghe kế tiếp" in normalized(node.get("content-desc", "")) for node in native_nodes(player, self.args.package)):
+        if not any(next_track in normalized(node.get("content-desc", "")) for node in native_nodes(player, self.args.package)):
             raise SmokeFailure("Next-track control is missing from the player.")
 
-        slider = find_label(player, self.args.package, "Vị trí phát")
+        slider = find_label(player, self.args.package, self.copy("playback_position"))
         rectangle = bounds(slider) if slider is not None else None
         times = player_times(player, self.args.package)
         if not rectangle or not times:

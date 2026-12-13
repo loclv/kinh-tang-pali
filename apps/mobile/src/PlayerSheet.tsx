@@ -7,11 +7,14 @@ import { colors } from './theme';
 import { Button, clock, Icon, IconButton, ui } from './ui';
 import { trackKey } from '../../../src/lib/native/protocol';
 import { SeekInteraction } from './seek-interaction';
+import { useLanguage } from './LanguageProvider';
+import { formatNumber, translateError } from './localization';
 
 export type Playback = ReturnType<typeof usePlayback> & { queueNotice?: string | null };
 export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction }: {
   visible: boolean; onClose(): void; playback: Playback; onRead(url: string): void; onInteraction(): void;
 }) {
+  const { language, t } = useLanguage();
   const [dragging, setDragging] = useState(false);
   const [position, setPosition] = useState(0);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
@@ -23,16 +26,16 @@ export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction 
   if (!track) return null;
   return <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
     <SafeAreaView style={ui.page}>
-      <View style={styles.header}><Text style={ui.eyebrow}>ĐANG NGHE</Text><IconButton icon="chevron-down-outline" label="Thu gọn trình phát" onPress={onClose} /></View>
+      <View style={styles.header}><Text style={ui.eyebrow}>{t('player.listening')}</Text><IconButton icon="chevron-down-outline" label={t('player.collapse')} onPress={onClose} /></View>
       <ScrollView contentContainerStyle={[ui.content, styles.content]}>
         <View style={styles.titles}>
-          <Text style={ui.eyebrow}>{track.uid.toUpperCase()} · {track.version.kind === 'sutta' ? 'KINH VĂN' : 'DIỄN GIẢI'}</Text>
+          <Text style={ui.eyebrow}>{track.uid.toUpperCase()} · {track.version.kind === 'sutta' ? t('player.suttaText') : t('player.explanation')}</Text>
           <Text accessibilityRole="header" style={ui.title}>{track.title}</Text>
           <Text style={ui.body}>{track.version.label}</Text>
-          {track.version.review_status === 'pending' && <Text style={styles.review}>Chờ nghe duyệt</Text>}
+          {track.version.review_status === 'pending' && <Text style={styles.review}>{t('reader.pendingReview')}</Text>}
         </View>
         <View style={{ gap: 8 }}>
-          <Slider key={key} accessibilityLabel="Vị trí phát" minimumValue={0} maximumValue={Math.max(1, status.duration)}
+          <Slider key={key} accessibilityLabel={t('player.position')} minimumValue={0} maximumValue={Math.max(1, status.duration)}
             value={dragging ? position : status.position} disabled={status.loading}
             minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.line} thumbTintColor={colors.accent}
             onSlidingStart={value => {
@@ -50,27 +53,27 @@ export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction 
               if (action.type !== 'seek') return;
               playback.seek(action.position); setDragging(false);
             }}
-            accessibilityValue={{ text: `${clock(status.position)} trên ${clock(status.duration)}` }} />
+            accessibilityValue={{ text: t('player.timeValue', { position: clock(status.position), duration: clock(status.duration) }) }} />
           <View style={styles.times}><Text style={ui.small}>{clock(dragging ? position : status.position)}</Text><Text style={ui.small}>{clock(status.duration)}</Text></View>
         </View>
         <View style={styles.transport}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Lùi 15 giây" onPress={() => playback.skip(-15)} style={styles.skip}><Icon name="play-back-outline" size={26} /><Text style={ui.small}>−15 giây</Text></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={status.playing ? 'Tạm dừng' : status.loading ? 'Dừng chờ phát' : 'Phát'}
+          <Pressable accessibilityRole="button" accessibilityLabel={t('player.back15')} onPress={() => playback.skip(-15)} style={styles.skip}><Icon name="play-back-outline" size={26} /><Text style={ui.small}>{t('player.back15Visible')}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={status.playing ? t('player.pause') : status.loading ? t('player.cancelWait') : t('player.play')}
             onPress={playback.toggle} style={({ pressed }) => [styles.play, pressed && ui.pressed]}>
             {status.loading ? <ActivityIndicator color={colors.onAccent} /> : <Icon name={status.playing ? 'pause' : 'play'} color={colors.onAccent} size={32} />}
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Tiến 15 giây" onPress={() => playback.skip(15)} style={styles.skip}><Icon name="play-forward-outline" size={26} /><Text style={ui.small}>+15 giây</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('player.forward15')} onPress={() => playback.skip(15)} style={styles.skip}><Icon name="play-forward-outline" size={26} /><Text style={ui.small}>{t('player.forward15Visible')}</Text></Pressable>
         </View>
         <View style={styles.autoNextRow}>
           <View style={styles.autoNextInfo}>
             <Icon name="play-skip-forward-outline" size={20} />
-            <View style={ui.grow}><Text style={ui.body}>Tự chuyển</Text>
+            <View style={ui.grow}><Text style={ui.body}>{t('player.autoNext')}</Text>
               <Text style={ui.small}>{status.queueRemaining
-                ? `${status.queueRemaining} bài · ${status.autoNext ? 'tự phát' : 'đang chờ'}`
-                : 'Phát từ danh sách để nghe tiếp'}</Text>
+                ? t('player.autoNextQueued', { count: formatNumber(status.queueRemaining, language), state: status.autoNext ? t('player.autoNextEnabled') : t('player.autoNextPaused') })
+                : t('player.autoNextHint')}</Text>
             </View>
           </View>
-          <Switch accessibilityRole="switch" accessibilityLabel="Tự chuyển sang bài nghe kế tiếp"
+          <Switch accessibilityRole="switch" accessibilityLabel={t('player.autoNextAccessibility')}
             accessibilityState={{ checked: status.autoNext }} value={status.autoNext}
             onValueChange={playback.setAutoNext} trackColor={{ false: colors.line, true: colors.accentSoft }}
             thumbColor={status.autoNext ? colors.accent : colors.muted} ios_backgroundColor={colors.line} />
@@ -79,49 +82,49 @@ export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction 
           <Text accessibilityRole="alert" style={ui.warningText}>{playback.queueNotice}</Text>
         </View>}
         <View style={styles.trackNavigation}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Bài nghe trước"
+          <Pressable accessibilityRole="button" accessibilityLabel={t('player.previous')}
             accessibilityState={{ disabled: !status.previousAvailable }} disabled={!status.previousAvailable}
             onPress={playback.previousTrack} style={[styles.trackButton, !status.previousAvailable && styles.trackButtonDisabled]}>
             <Icon name="play-skip-back-outline" color={status.previousAvailable ? colors.accent : colors.muted} size={18} />
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Bài nghe kế tiếp"
+          <Pressable accessibilityRole="button" accessibilityLabel={t('player.next')}
             accessibilityState={{ disabled: status.queueRemaining === 0 }} disabled={status.queueRemaining === 0}
             onPress={playback.nextTrack} style={[styles.trackButton, status.queueRemaining === 0 && styles.trackButtonDisabled]}>
             <Icon name="play-skip-forward-outline" color={status.queueRemaining > 0 ? colors.accent : colors.muted} size={18} />
           </Pressable>
         </View>
-        {status.error && <View style={ui.warning}><Text accessibilityRole="alert" style={ui.warningText}>{status.error}</Text>
-          <Button secondary icon="refresh-outline" onPress={playback.retry}>Thử lại</Button>
+        {status.error && <View style={ui.warning}><Text accessibilityRole="alert" style={ui.warningText}>{translateError(language, status.error)}</Text>
+          <Button secondary icon="refresh-outline" onPress={playback.retry}>{t('player.retry')}</Button>
         </View>}
         <ListeningSaveNotice playback={playback} />
         <View style={styles.rateControls}>
           <View style={styles.rateStatus}>
             <Icon name="time-outline" size={16} />
-            <Text accessibilityLiveRegion="polite" style={ui.small}>Đang chọn {status.rate}×</Text>
+            <Text accessibilityLiveRegion="polite" style={ui.small}>{t('player.rateSelected', { rate: status.rate })}</Text>
           </View>
-          <View style={styles.rates} accessibilityRole="group" accessibilityLabel="Tốc độ phát">
+          <View style={styles.rates} accessibilityRole="group" accessibilityLabel={t('player.rateGroup')}>
             {[0.85, 1, 1.15, 1.25, 1.5].map(rate => {
               const selected = rate === status.rate;
-              return <Pressable key={rate} accessibilityRole="button" accessibilityLabel={`Tốc độ ${rate}×`}
+              return <Pressable key={rate} accessibilityRole="button" accessibilityLabel={t('player.rate', { rate })}
                 onPress={() => playback.setRate(rate)} style={[styles.rate, selected && styles.activeRate]}>
                 <Text style={[ui.small, selected && { color: colors.accent, fontWeight: '600' }]}>{rate}×</Text>
               </Pressable>;
             })}
           </View>
         </View>
-        {status.preferenceError && <Text accessibilityRole="alert" style={ui.warningText}>{status.preferenceError}</Text>}
+        {status.preferenceError && <Text accessibilityRole="alert" style={ui.warningText}>{translateError(language, status.preferenceError)}</Text>}
         {track.version.kind === 'sutta' && track.version.scripture_start_seconds > 0 && <View style={{ gap: 8 }}>
-          <Button secondary icon="document-outline" onPress={() => playback.seek(0)}>Tóm tắt</Button>
-          <Button secondary icon="book-outline" onPress={() => playback.seek(track.version.scripture_start_seconds)}>Kinh văn</Button>
+          <Button secondary icon="document-outline" onPress={() => playback.seek(0)}>{t('player.summary')}</Button>
+          <Button secondary icon="book-outline" onPress={() => playback.seek(track.version.scripture_start_seconds)}>{t('player.sutta')}</Button>
         </View>}
-        <IconButton icon="stop-outline" label="Dừng nghe" onPress={() => { playback.stop(); onClose(); }} />
-        <Pressable accessibilityRole="button" accessibilityLabel={descriptionExpanded ? 'Ẩn thông tin bản nghe' : 'Xem thông tin bản nghe'}
+        <IconButton icon="stop-outline" label={t('player.stop')} onPress={() => { playback.stop(); onClose(); }} />
+        <Pressable accessibilityRole="button" accessibilityLabel={descriptionExpanded ? t('player.hideInfo') : t('player.showInfo')}
           accessibilityState={{ expanded: descriptionExpanded }} onPress={() => setDescriptionExpanded(value => !value)} style={styles.descriptionToggle}>
-          <Icon name="information-circle-outline" size={18} /><Text style={[ui.small, ui.grow]}>Thông tin bản nghe</Text>
+          <Icon name="information-circle-outline" size={18} /><Text style={[ui.small, ui.grow]}>{t('player.info')}</Text>
           <Icon name={descriptionExpanded ? 'chevron-up-outline' : 'chevron-down-outline'} size={16} />
         </Pressable>
         {descriptionExpanded && <Text style={ui.small}>{track.version.description}</Text>}
-        <Button secondary icon="book-outline" onPress={() => { onClose(); onRead(track.pageUrl); }}>Đọc</Button>
+        <Button secondary icon="book-outline" onPress={() => { onClose(); onRead(track.pageUrl); }}>{t('player.read')}</Button>
       </ScrollView>
     </SafeAreaView>
   </Modal>;
@@ -130,24 +133,26 @@ export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction 
 /** This notice does not depend on the current track: a failed save can belong
  * to a recording that has already been stopped or replaced. */
 export function ListeningSaveNotice({ playback }: { playback: Pick<Playback, 'persistence' | 'retrySaves'> }) {
+  const { language, t } = useLanguage();
   const { pendingCount, error } = playback.persistence;
   if (!pendingCount) return null;
   return <View style={ui.warning}>
-    <Text accessibilityRole="alert" style={ui.warningText}>{error ?? 'Chưa lưu được vị trí nghe trên thiết bị.'}</Text>
-    <Text style={ui.small}>{pendingCount} mốc nghe chưa lưu.</Text>
-    <Button secondary icon="refresh-outline" accessibilityLabel="Thử lưu lại vị trí nghe" onPress={() => { playback.retrySaves(); }}>Thử lưu</Button>
+    <Text accessibilityRole="alert" style={ui.warningText}>{error ? translateError(language, error) : t('player.unsavedPosition')}</Text>
+    <Text style={ui.small}>{t('player.unsavedCount', { count: formatNumber(pendingCount, language) })}</Text>
+    <Button secondary icon="refresh-outline" accessibilityLabel={t('player.retrySave')} onPress={() => { playback.retrySaves(); }}>{t('player.retrySave')}</Button>
   </View>;
 }
 
 export function MiniPlayer({ playback, onOpen }: { playback: Playback; onOpen(): void }) {
+  const { t } = useLanguage();
   const { track, status } = playback;
   if (!track) return null;
   return <View style={styles.mini}>
-    <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Mở trình phát: ${track.title}`} style={styles.miniInfo}>
+    <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={t('player.open', { title: track.title })} style={styles.miniInfo}>
       <Icon name="headset-outline" />
       <View style={ui.grow}><Text numberOfLines={1} style={styles.miniTitle}>{track.title}</Text><Text numberOfLines={1} style={ui.small}>{track.version.label} · {clock(status.position)}</Text></View>
     </Pressable>
-    <IconButton icon={status.playing ? 'pause' : 'play'} label={status.playing ? 'Tạm dừng audio' : status.loading ? 'Dừng chờ phát' : 'Phát audio'} onPress={playback.toggle} />
+    <IconButton icon={status.playing ? 'pause' : 'play'} label={status.playing ? t('player.pauseAudio') : status.loading ? t('player.stopLoading') : t('player.playAudio')} onPress={playback.toggle} />
   </View>;
 }
 

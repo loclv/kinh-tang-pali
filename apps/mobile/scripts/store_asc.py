@@ -26,6 +26,11 @@ from pathlib import Path
 
 import jwt  # PyJWT
 
+try:
+    from .store_media import screenshot_files
+except ImportError:  # Executed as a script from apps/mobile.
+    from store_media import screenshot_files
+
 BASE = "https://api.appstoreconnect.apple.com"
 BUNDLE_ID = "io.github.streamentry.kinhtangpali"
 IDENTITY = json.loads((Path(__file__).resolve().parent.parent / "app-identity.json").read_text())
@@ -44,6 +49,7 @@ AGE_BOOLS = ["advertising", "ageAssurance", "gambling", "healthOrWellnessTopics"
 REVIEW_NOTES = (
     "Kinh Tang Pali is a reading and listening companion for the Pali Canon (Buddhist scripture) in Vietnamese, "
     "with Pali and English shown alongside. No sign-in is needed.\n"
+    "The interface detects English or Vietnamese on first launch and can be changed in Settings > Language.\n"
     "Native features beyond the scripture pages: background audio narration with lock-screen controls; "
     "previous/next track navigation in the same audio version; listening history, position and bookmarks saved "
     "on the device (tabs 'Đang đọc' / 'Đang nghe'); "
@@ -56,14 +62,22 @@ REVIEW_NOTES = (
     "Sources page; the Pali root text is public domain (SuttaCentral)."
 )
 WHATS_NEW = {
-    "vi": "Giao diện gọn hơn, dễ tìm bài. Tự chuyển bài ổn định hơn khi phát nền.",
-    "en-US": "A clearer, more compact reader. Background auto-next works more reliably.",
+    "vi": "Có gợi ý bài kinh ngắn mỗi ngày. Giao diện tự nhận diện Anh/Việt lần đầu; đổi trong Cài đặt.",
+    "en-US": "Get a short sutta suggestion each day. The app detects English or Vietnamese on first launch; change it in Settings.",
 }
 SCREENSHOT_SETS = {"ios-iphone-6.9": "APP_IPHONE_67", "ios-ipad-13": "APP_IPAD_PRO_3GEN_129"}
+ASC_LOCALE_KEYS = {locale: key for key, locale in LOCALES.items()}
 
 
 class AscError(RuntimeError):
     pass
+
+
+def locale_screenshots(root: Path, folder: str, locale: str) -> list[Path]:
+    key = ASC_LOCALE_KEYS.get(locale)
+    if key is None:
+        raise AscError(f"unsupported screenshot locale {locale}")
+    return screenshot_files(root, folder, key, limit=10)
 
 
 def _token() -> str:
@@ -229,7 +243,7 @@ def upload_screenshots(app: str, root: Path) -> None:
         sets = {s["attributes"]["screenshotDisplayType"]: s["id"]
                 for s in get(f"/v1/appStoreVersionLocalizations/{loc_id}/appScreenshotSets")["data"]}
         for folder, display in SCREENSHOT_SETS.items():
-            files = sorted((root / folder).glob("*.png"))
+            files = locale_screenshots(root, folder, locale)
             if not files:
                 raise AscError(f"no screenshots in {root / folder}")
             set_id = sets.get(display) or post("appScreenshotSets", "/v1/appScreenshotSets",

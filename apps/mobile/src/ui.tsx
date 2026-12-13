@@ -2,6 +2,8 @@ import type { ComponentProps, ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { colors, fonts } from './theme';
+import { numberLocale } from './localization';
+import { useLanguage } from './LanguageProvider';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 export function Icon({ name, color = colors.accent, size = 22 }: { name: IconName; color?: string; size?: number }) {
@@ -39,8 +41,9 @@ export function EmptyState({ icon, title, children }: { icon: IconName; title: s
   return <View style={ui.empty}><Icon name={icon} size={32} /><Text style={ui.sectionTitle}>{title}</Text><Text style={ui.body}>{children}</Text></View>;
 }
 export function ProgressBar({ value }: { value: number }) {
+  const { t } = useLanguage();
   const percent = Math.round(Math.max(0, Math.min(1, value)) * 100);
-  return <View accessible accessibilityRole="progressbar" accessibilityLabel="Vị trí đã lưu" accessibilityValue={{ min: 0, max: 100, now: percent }} style={ui.progressTrack}>
+  return <View accessible accessibilityRole="progressbar" accessibilityLabel={t('reading.savedPosition')} accessibilityValue={{ min: 0, max: 100, now: percent }} style={ui.progressTrack}>
     <View style={[ui.progressFill, { width: `${percent}%` }]} />
   </View>;
 }
@@ -49,8 +52,8 @@ export function clock(seconds: number): string {
   const hours = Math.floor(total / 3600);
   return `${hours ? `${hours}:` : ''}${hours ? String(Math.floor(total / 60) % 60).padStart(2, '0') : Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
-export function dateLabel(milliseconds: number): string {
-  return new Date(milliseconds).toLocaleDateString('vi-VN', { day: 'numeric', month: 'numeric' });
+export function dateLabel(milliseconds: number, language: 'en' | 'vi' = 'vi'): string {
+  return new Date(milliseconds).toLocaleDateString(numberLocale(language), { day: 'numeric', month: 'numeric' });
 }
 
 export const ui = StyleSheet.create({
