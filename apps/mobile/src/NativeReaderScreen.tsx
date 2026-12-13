@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, FlatList, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
   type NativeScrollEvent, type NativeSyntheticEvent,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,6 +8,10 @@ import type { CanonLayerId, CanonSegment, CollectionCode } from '../../../src/li
 import type { NativeTrack, PageInfo, ReadingPosition } from '../../../src/lib/native/protocol';
 import type { OfflineAudioTrack, OfflineCatalogItem, OfflineTextDocument } from './offline-database-core';
 import type { OfflineDatabaseState, OfflineTextDatabase } from './offline-text-database';
+import {
+  catalogTitle, documentTitle, layerCreditForLanguage, layerNoteForLanguage,
+  readerColumnOrder, readerLayerForLanguage,
+} from './offline-database-core';
 import { colors } from './theme';
 import { Button, clock, EmptyState, Icon, IconButton, InfoRow, ui, type IconName } from './ui';
 import { useLanguage } from './LanguageProvider';
@@ -90,7 +94,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
   const [documentLoading, setDocumentLoading] = useState(false);
   const [summaryExpanded, setSummaryExpanded] = useState(false);
   const [layerCreditExpanded, setLayerCreditExpanded] = useState(false);
-  const [layer, setLayer] = useState<CanonLayerId>('vi');
+  const [layer, setLayer] = useState<CanonLayerId>(() => readerLayerForLanguage(language));
   const [textSize, setTextSize] = useState(1);
   const [audioVersions, setAudioVersions] = useState<OfflineAudioTrack['versions']>([]);
   const [expandedAudioVersion, setExpandedAudioVersion] = useState<string | null>(null);
@@ -100,7 +104,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
   const [readerKey, setReaderKey] = useState(0);
   const list = useRef<FlatList<CanonSegment>>(null);
   const currentDoc = useRef<OfflineTextDocument | null>(null);
-  const currentLayer = useRef<CanonLayerId>('vi');
+  const currentLayer = useRef<CanonLayerId>(readerLayerForLanguage(language));
   const currentSize = useRef(1);
   const visibleSegment = useRef<string | null>(null);
   const scrollMetrics = useRef({ offset: 0, content: 1, viewport: 1 });
@@ -122,7 +126,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
     const segmentId = visibleSegment.current;
     const position: ReadingPosition = {
       pageUrl: pageUrl(props.siteUrl, activeDoc.collection, activeDoc.uid),
-      title: activeDoc.viTitle,
+      title: documentTitle(activeDoc, language),
       uid: activeDoc.uid,
       segmentId,
       segmentOffset: 0,
@@ -135,7 +139,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
     if (signature === lastSaved.current) return true;
     lastSaved.current = signature;
     return props.onReading(position);
-  }, [props.onReading, props.siteUrl]);
+  }, [language, props.onReading, props.siteUrl]);
 
   const scheduleSave = useCallback(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -159,8 +163,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       let saved = requestedPosition ?? null;
       try { saved ??= props.getReading(canonicalUrl); }
       catch (error) { props.onError(error instanceof Error ? error.message : 'Không đọc được vị trí đã lưu.'); }
-      const preferredLayer = columns.some(item => item.id === saved?.column && !loaded.offlineExcludedLayers?.[item.id])
-        ? saved!.column as CanonLayerId : 'vi';
+      const preferredLayer = readerLayerForLanguage(language, saved?.column, loaded.offlineExcludedLayers);
       const preferredSize = Math.max(0, Math.min(4, saved?.textSize ?? 1));
       visibleSegment.current = saved?.segmentId ?? loaded.segments[0]?.id ?? null;
       lastSaved.current = '';
@@ -174,7 +177,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       setTextSize(preferredSize);
       setReaderKey(value => value + 1);
       setDocumentLoading(false);
-      props.onPage({ url: canonicalUrl, title: loaded.viTitle, uid: loaded.uid });
+      props.onPage({ url: canonicalUrl, title: documentTitle(loaded, language), uid: loaded.uid });
       props.onNavigation(true);
       if (saved) {
         const segmentIndex = loaded.segments.findIndex(segment => segment.id === saved!.segmentId);
@@ -197,7 +200,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       }
       return false;
     }
-  }, [data, props.getReading, props.onError, props.onNavigation, props.onPage, props.siteUrl]);
+  }, [data, language, props.getReading, props.onError, props.onNavigation, props.onPage, props.siteUrl]);
 
   const closeDocument = useCallback(() => {
     navigationRequest.current++;
@@ -265,6 +268,21 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       saveVisiblePosition();
     }
   }, [props.active, saveVisiblePosition]);
+  useEffect(() => {
+    if (!document) return;
+    const nextLayer = readerLayerForLanguage(language, currentLayer.current, document.offlineExcludedLayers);
+    if (nextLayer !== currentLayer.current) {
+      currentLayer.current = nextLayer;
+      setLayer(nextLayer);
+      setLayerCreditExpanded(false);
+      scheduleSave();
+    }
+    props.onPage({
+      url: pageUrl(props.siteUrl, document.collection, document.uid),
+      title: documentTitle(document, language),
+      uid: document.uid,
+    });
+  }, [document, language, props.onPage, props.siteUrl, scheduleSave]);
   useEffect(() => () => { if (saveTimer.current) clearTimeout(saveTimer.current); }, []);
 
   const openAudioChoices = useCallback(async () => {
@@ -294,7 +312,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       const version = current?.versions.find(item => item.id === versionId);
       if (!current || !version) throw new Error('Bản audio đã chọn không còn trong danh sách.');
       const track: NativeTrack = {
-        uid: document.uid, title: document.viTitle,
+        uid: document.uid, title: documentTitle(document, language),
         pageUrl: pageUrl(props.siteUrl, document.collection, document.uid), version,
       };
       setAudioSheetVisible(false);
@@ -302,7 +320,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
     } catch (error) {
       setViewError(error instanceof Error ? error.message : 'Không phát được audio.');
     }
-  }, [data, document, props.onAudio, props.siteUrl]);
+  }, [data, document, language, props.onAudio, props.siteUrl]);
 
   const onViewableItemsChanged = useRef(({ viewableItems }: {
     viewableItems: ReadonlyArray<{ item: CanonSegment | null; isViewable: boolean }>;
@@ -323,6 +341,8 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
   };
 
   const activeColumn = document?.layers.find(item => item.id === layer);
+  const activeColumnCredit = activeColumn ? layerCreditForLanguage(activeColumn, language) : undefined;
+  const activeColumnNote = activeColumn ? layerNoteForLanguage(activeColumn, language) : undefined;
   const collectionLabel = (code: CollectionCode) => collections.find(item => item.code === code)?.label ?? code.toUpperCase();
 
   if (documentLoading) return <View style={styles.center}><ActivityIndicator color={colors.accent} /><Text style={ui.body}>{t('reader.openingSavedText')}</Text></View>;
@@ -338,7 +358,8 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       <Icon name="search-outline" color={colors.muted} size={20} />
       <TextInput value={query} onChangeText={setQuery} accessibilityLabel={t('library.searchAccessibility')}
         placeholder={t('library.searchPlaceholder')} placeholderTextColor={colors.muted}
-        returnKeyType="search" clearButtonMode="never" style={styles.search} />
+        autoCapitalize="none" autoCorrect={false} spellCheck={false}
+        returnKeyType="search" onSubmitEditing={Keyboard.dismiss} clearButtonMode="never" style={styles.search} />
       {query.length > 0 && <IconButton icon="close-circle-outline" label={t('library.clearSearch')} onPress={() => setQuery('')} />}
     </View>
     {!query.trim() && <View style={styles.collectionTabs} accessibilityRole="tablist">
@@ -352,20 +373,40 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
     <FlatList<OfflineCatalogItem> data={catalog} keyExtractor={item => `${item.collection}/${item.uid}`}
       contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled"
       ListEmptyComponent={<EmptyState icon="search-outline" title={query.trim() ? t('library.noResults') : t('library.noSuttas')}>{t('library.changeSearch')}</EmptyState>}
-      renderItem={({ item }) => <Pressable accessibilityRole="button" accessibilityLabel={`${t('common.open')} ${item.uid.toUpperCase()} ${item.title}`}
-        onPress={() => void openDocument(item.collection, item.uid)} style={({ pressed }) => [styles.suttaRow, pressed && ui.pressed]}>
-        <View style={styles.rowMeta}><Text style={ui.eyebrow}>{item.uid.toUpperCase()}</Text>
-          {query.trim() && <Text style={ui.small}>{collectionLabel(item.collection)}</Text>}
-        </View>
-        <View style={ui.grow}><Text style={styles.suttaTitle}>{item.title}</Text>
-          <View style={styles.suttaMeta}><Text style={ui.small}>{t('library.segments', { count: formatNumber(item.segmentCount, language) })}</Text>
-            <View style={styles.statusMeta}><Icon name={statusIcon[item.status] ?? 'document-outline'} color={colors.muted} size={14} /><Text style={ui.small}>{statusMessage(item.status, t)}</Text></View>
+      renderItem={({ item }) => {
+        const title = catalogTitle(item, language);
+        const statusLabel = language === 'en'
+          ? t(item.hasEnglishText ? 'library.englishAvailable' : 'library.paliOnly')
+          : statusMessage(item.status, t);
+        const statusIconName = language === 'en'
+          ? item.hasEnglishText ? 'checkmark-circle-outline' : 'alert-circle-outline'
+          : statusIcon[item.status] ?? 'document-outline';
+        return <Pressable accessibilityRole="button" accessibilityLabel={`${t('common.open')} ${item.uid.toUpperCase()} ${title}`}
+          onPress={() => void openDocument(item.collection, item.uid)} style={({ pressed }) => [styles.suttaRow, pressed && ui.pressed]}>
+          <View style={styles.rowMeta}><Text style={ui.eyebrow}>{item.uid.toUpperCase()}</Text>
+            {query.trim() && <Text style={ui.small}>{collectionLabel(item.collection)}</Text>}
           </View>
-        </View>
-        <Icon name="chevron-forward-outline" size={18} />
-      </Pressable>} />
+          <View style={ui.grow}><Text style={styles.suttaTitle}>{title}</Text>
+            <View style={styles.suttaMeta}><Text style={ui.small}>{t('library.segments', { count: formatNumber(item.segmentCount, language) })}</Text>
+              <View style={styles.statusMeta}><Icon name={statusIconName} color={colors.muted} size={14} /><Text style={ui.small}>{statusLabel}</Text></View>
+            </View>
+          </View>
+          <Icon name="chevron-forward-outline" size={18} />
+        </Pressable>;
+      }} />
   </View>;
 
+  const readerTitle = documentTitle(document, language);
+  const englishAvailable = document.layers.some(item => item.id === 'english' && item.withText > 0);
+  const readerStatus = language === 'en'
+    ? t(englishAvailable ? 'library.englishAvailable' : 'library.paliOnly')
+    : statusMessage(document.status, t);
+  const readerStatusIcon: IconName = language === 'en'
+    ? englishAvailable ? 'checkmark-circle-outline' : 'alert-circle-outline'
+    : statusIcon[document.status] ?? 'document-outline';
+  const currentVietnameseAvailable = document.layers.some(item => item.id === 'viCurrent' && item.withText > 0);
+  const visibleColumns = readerColumnOrder(language, currentVietnameseAvailable)
+    .map(id => columns.find(item => item.id === id)!).filter(Boolean);
   const layers = document.layers;
   return <View style={styles.reader}>
     <FlatList<CanonSegment> key={`${document.collection}/${document.uid}/${readerKey}`} ref={list}
@@ -376,12 +417,16 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       contentContainerStyle={styles.segmentList}
       ListHeaderComponent={<View style={styles.readerHeader}>
         <Text style={ui.eyebrow}>{collectionLabel(document.collection)} · {document.uid.toUpperCase()}</Text>
-        {document.paliTitle && <Text style={styles.paliTitle}>{document.paliTitle}</Text>}
-        <View style={styles.readerMeta}><Text style={styles.status}>{statusMessage(document.status, t)}</Text>
+        <Text style={styles.readerTitle}>{readerTitle}</Text>
+        {document.paliTitle && readerTitle !== document.paliTitle && <Text style={styles.paliTitle}>{document.paliTitle}</Text>}
+        <View style={styles.readerMeta}><View style={styles.statusMeta}>
+          <Icon name={readerStatusIcon} color={colors.muted} size={14} />
+          <Text style={language === 'en' ? ui.small : styles.status}>{readerStatus}</Text>
+        </View>
           <Text style={ui.small}>{t('library.segments', { count: formatNumber(document.segments.length, language) })} Pāli</Text>
         </View>
         <View style={styles.layerTabs} accessibilityRole="tablist">
-          {columns.map(item => {
+          {visibleColumns.map(item => {
             const excluded = Boolean(document.offlineExcludedLayers?.[item.id]);
             const label = excluded ? t('layer.currentVietnameseOnline') : t(item.label);
             return <Pressable key={item.id} accessibilityRole="tab"
@@ -396,9 +441,9 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
         {document.offlineExcludedLayers?.viCurrent && <InfoRow icon="globe-outline">{t('reader.excludedLayerNotice')}</InfoRow>}
         {activeColumn && <View style={styles.layerCredit}>
           <Text style={styles.layerTitle}>{t(columns.find(item => item.id === activeColumn.id)?.label ?? 'layer.vietnamese2026')} · {activeColumn.standing === 'authority' ? t('layer.paliAuthority') : activeColumn.standing === 'reference' ? t('layer.reference') : t('layer.project')}</Text>
-          {!!activeColumn.credit && <Text numberOfLines={layerCreditExpanded ? undefined : 2} style={ui.small}>{activeColumn.credit}</Text>}
-          {!!activeColumn.note && layerCreditExpanded && <Text style={ui.small}>{activeColumn.note}</Text>}
-          {(activeColumn.credit || activeColumn.note) && <Pressable accessibilityRole="button"
+          {!!activeColumnCredit && <Text numberOfLines={layerCreditExpanded ? undefined : 2} style={ui.small}>{activeColumnCredit}</Text>}
+          {!!activeColumnNote && layerCreditExpanded && <Text style={ui.small}>{activeColumnNote}</Text>}
+          {(activeColumnCredit || activeColumnNote) && <Pressable accessibilityRole="button"
             accessibilityLabel={t(layerCreditExpanded ? 'layer.hideSource' : 'layer.showSource', { title: t(columns.find(item => item.id === activeColumn.id)?.label ?? 'layer.vietnamese2026') })}
             accessibilityState={{ expanded: layerCreditExpanded }} onPress={() => setLayerCreditExpanded(value => !value)} style={styles.layerInfoToggle}>
             <Icon name="information-circle-outline" size={16} />
@@ -406,7 +451,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
             <Icon name={layerCreditExpanded ? 'chevron-up-outline' : 'chevron-down-outline'} size={15} />
           </Pressable>}
         </View>}
-        {document.summary && <>
+        {document.summary && language === 'vi' && <>
           <Pressable accessibilityRole="button" accessibilityLabel={summaryExpanded ? t('layer.hideSummary') : t('layer.showSummary')} accessibilityState={{ expanded: summaryExpanded }}
             onPress={() => setSummaryExpanded(value => !value)} style={styles.summaryToggle}>
             <Icon name="document-text-outline" size={18} />
@@ -434,7 +479,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
           <Pressable accessibilityRole="button" accessibilityLabel={t('reader.closeAudioList')} onPress={() => setAudioSheetVisible(false)} style={styles.close}><Icon name="close-outline" /></Pressable>
         </View>
         <ScrollView contentContainerStyle={ui.content}>
-          <Text accessibilityRole="header" style={ui.sectionTitle}>{document.uid.toUpperCase()} · {document.viTitle}</Text>
+          <Text accessibilityRole="header" style={ui.sectionTitle}>{document.uid.toUpperCase()} · {documentTitle(document, language)}</Text>
           <InfoRow icon="cloud-outline">{t('reader.audioNeedsInternet')}</InfoRow>
           {audioVersions.map(version => <View key={version.id} style={[ui.card, styles.audioVersion]}>
             <Pressable accessibilityRole="button" accessibilityLabel={t('reader.playVersion', { version: version.label })} onPress={() => void startAudio(version.id)}
@@ -509,7 +554,8 @@ const styles = StyleSheet.create({
   reader: { flex: 1, backgroundColor: colors.paper },
   segmentList: { paddingHorizontal: 22, paddingBottom: 40 },
   readerHeader: { paddingTop: 10, paddingBottom: 14, gap: 8 },
-  paliTitle: { color: colors.muted, fontFamily: 'serif', fontSize: 17, lineHeight: 27, fontStyle: 'italic' },
+  readerTitle: { color: colors.ink, fontFamily: 'serif', fontSize: 22, lineHeight: 30 },
+  paliTitle: { color: colors.muted, fontFamily: 'serif', fontSize: 15, lineHeight: 22, fontStyle: 'italic' },
   readerMeta: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
   status: { color: colors.accent, backgroundColor: colors.accentSoft, fontSize: 12, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 4 },
   summary: { gap: 6, padding: 14, backgroundColor: colors.soft, borderRadius: 4 },

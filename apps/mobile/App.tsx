@@ -15,7 +15,7 @@ import { usePlayback } from './src/usePlayback';
 import { audioCollectionFor, cachedAudioPlaylist, currentAudioPlaylist, currentAudioTrack } from './src/current-audio';
 import { NativeReaderScreen, type NativeReaderHandle } from './src/NativeReaderScreen';
 import { useOfflineTextDatabase } from './src/offline-text-database';
-import type { OfflineCatalogItem } from './src/offline-database-core';
+import { catalogTitle, type OfflineCatalog, type OfflineCatalogItem } from './src/offline-database-core';
 import { dailyReadingForDate, localDateKey } from './src/daily-reading';
 import { ListeningSaveNotice, MiniPlayer, PlayerSheet } from './src/PlayerSheet';
 import { NavigationRequests } from './src/navigation-requests';
@@ -68,6 +68,7 @@ function Companion({ store }: { store: ProgressStore }) {
   const [history, setHistory] = useState(false);
   const [records, setRecords] = useState<Records>(emptyRecords);
   const [dailyReading, setDailyReading] = useState<OfflineCatalogItem | null>(null);
+  const [offlineCatalog, setOfflineCatalog] = useState<OfflineCatalog | null>(null);
   const [storageError, setStorageError] = useState<StorageIssue | null>(null);
   const [page, setPage] = useState<PageInfo>(() => ({ url: SITE_URL, title: t('library.title'), uid: null }));
   const [incomingLink, setIncomingLink] = useState<string | null>(null);
@@ -91,7 +92,10 @@ function Companion({ store }: { store: ProgressStore }) {
     const load = async () => {
       try {
         const catalog = await offlineDatabase.database.getCatalog();
-        if (active) setDailyReading(dailyReadingForDate(catalog, new Date()));
+        if (active) {
+          setOfflineCatalog(catalog);
+          setDailyReading(dailyReadingForDate(catalog, new Date(), language));
+        }
       } catch {
         if (active) setDailyReading(null);
       }
@@ -103,7 +107,22 @@ function Companion({ store }: { store: ProgressStore }) {
       if (nextDate !== dateKey) { dateKey = nextDate; void load(); }
     });
     return () => { active = false; subscription.remove(); };
-  }, [offlineDatabase.database]);
+  }, [language, offlineDatabase.database]);
+  const catalogByUid = useMemo(() => {
+    const items = new Map<string, OfflineCatalogItem>();
+    for (const collection of offlineCatalog?.collections ?? []) {
+      for (const item of collection.documents) items.set(item.uid, item);
+    }
+    return items;
+  }, [offlineCatalog]);
+  const displayTitle = useCallback((uid: string | null | undefined, fallback: string) => {
+    const item = uid ? catalogByUid.get(uid) : undefined;
+    return item ? catalogTitle(item, language) : fallback;
+  }, [catalogByUid, language]);
+  const localizedTrack = useCallback((track: NativeTrack): NativeTrack => ({
+    ...track,
+    title: displayTitle(track.uid, track.title),
+  }), [displayTitle]);
   const refresh = useCallback((retry = false) => {
     try {
       setRecords({
@@ -221,7 +240,10 @@ function Companion({ store }: { store: ProgressStore }) {
           : t('error.audioQueueUnavailable');
       }
       if (backupOperation.current || request !== audioRequest.current || controller.signal.aborted) return;
-      playback.playTrack(resolved.track, undefined, resolved.next, resolved.previous);
+      playback.playTrack(
+        localizedTrack(resolved.track), undefined,
+        resolved.next.map(localizedTrack), resolved.previous.map(localizedTrack),
+      );
       setAudioQueueNotice(queueNotice);
       setPlayerVisible(true); refresh();
       if (trackKey(resolved.track) !== trackKey(savedTrack)) {
@@ -348,19 +370,19 @@ function Companion({ store }: { store: ProgressStore }) {
         </View>
         <Button icon="book-outline" accessibilityLabel={t('nav.openLibrary')} onPress={() => selectTab('reader')}>{t('home.chooseSutta')}</Button>
         {dailyReading && <Pressable accessibilityRole="button"
-          accessibilityLabel={t('daily.open', { uid: dailyReading.uid.toUpperCase(), title: dailyReading.title })}
+          accessibilityLabel={t('daily.open', { uid: dailyReading.uid.toUpperCase(), title: catalogTitle(dailyReading, language) })}
           onPress={() => openPage(new URL(`sutta/${dailyReading.collection}/${dailyReading.uid}/`, SITE_URL).href)}
           style={({ pressed }) => [ui.card, ui.row, pressed && ui.pressed]}>
           <Icon name="sunny-outline" size={22} />
           <View style={ui.grow}>
             <Text style={ui.eyebrow}>{t('daily.title')}</Text>
-            <Text style={ui.cardTitle}>{dailyReading.title}</Text>
+            <Text style={ui.cardTitle}>{catalogTitle(dailyReading, language)}</Text>
             <Text style={ui.small}>{t('daily.subtitle')}</Text>
           </View>
           <Icon name="chevron-forward-outline" size={18} />
         </Pressable>}
-        {records.readings.length > 0 && <Section title={t('home.reading')}>{records.readings.slice(0, 4).map(item => <ReadingCard key={item.pageUrl} item={item} onPress={() => openPage(item.pageUrl)} />)}</Section>}
-        {listenings.length > 0 && <Section title={t('home.listening')}>{listenings.slice(0, 3).map(item => <ListeningCard key={trackKey(item.track)} item={item} onPress={() => void resumeAudio(item)} />)}</Section>}
+        {records.readings.length > 0 && <Section title={t('home.reading')}>{records.readings.slice(0, 4).map(item => <ReadingCard key={item.pageUrl} item={item} title={displayTitle(item.uid, item.title)} onPress={() => openPage(item.pageUrl)} />)}</Section>}
+        {listenings.length > 0 && <Section title={t('home.listening')}>{listenings.slice(0, 3).map(item => <ListeningCard key={trackKey(item.track)} item={item} title={displayTitle(item.track.uid, item.track.title)} onPress={() => void resumeAudio(item)} />)}</Section>}
         {!records.readings.length && !listenings.length && <InfoRow icon="bookmark-outline">{t('home.noProgress')}</InfoRow>}
         {(records.readings.length > 4 || listenings.length > 3) && <Button secondary icon="time-outline" accessibilityLabel={t('home.history')} onPress={() => { setHistory(true); selectTab('saved'); }}>{t('home.history')}</Button>}
         <View style={styles.note}><Icon name="phone-portrait-outline" size={19} /><Text style={[ui.small, ui.grow]}>{t('home.localProgress')}</Text></View>
@@ -369,18 +391,21 @@ function Companion({ store }: { store: ProgressStore }) {
         <Text accessibilityRole="header" style={ui.title}>{t('saved.title')}</Text>
         <View style={styles.switcher}>{[{ value: false, title: t('saved.bookmarks'), icon: 'bookmark-outline' as const }, { value: true, title: t('saved.recent'), icon: 'time-outline' as const }].map(item => <Pressable key={item.title} accessibilityRole="tab" accessibilityLabel={item.title} accessibilityState={{ selected: history === item.value }}
           onPress={() => setHistory(item.value)} style={[styles.switch, history === item.value && styles.selectedSwitch]}><Icon name={item.icon} size={18} color={history === item.value ? colors.accent : colors.muted} /><Text style={[ui.body, history === item.value && { color: colors.accent, fontWeight: '600' }]}>{item.title}</Text></Pressable>)}</View>
-        {!history && (records.bookmarks.length ? records.bookmarks.map(item => <View key={item.pageUrl} style={[ui.card, ui.row]}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`${t('common.open')} ${item.title}`} onPress={() => openPage(item.pageUrl, item.position)} style={[ui.grow, { gap: 6 }]}>
-            {item.uid && <Text style={ui.eyebrow}>{item.uid.toUpperCase()}</Text>}<Text style={ui.cardTitle}>{item.title}</Text>
-          </Pressable>
-          <IconButton icon="bookmark" label={`${t('nav.removeBookmark')} ${item.title}`} onPress={() => { try {
-            store.toggleBookmark({ url: item.pageUrl, title: item.title, uid: item.uid }); refresh();
-            setStorageError(previous => previous?.kind === 'bookmark' ? null : previous);
-          } catch { setStorageError({ kind: 'bookmark', message: t('error.bookmarkUpdate') }); } }} />
-        </View>) : <EmptyState icon="bookmark-outline" title={t('saved.noBookmarks')}>{t('saved.tapBookmark')}</EmptyState>)}
+        {!history && (records.bookmarks.length ? records.bookmarks.map(item => {
+          const title = displayTitle(item.uid, item.title);
+          return <View key={item.pageUrl} style={[ui.card, ui.row]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`${t('common.open')} ${title}`} onPress={() => openPage(item.pageUrl, item.position)} style={[ui.grow, { gap: 6 }]}>
+              {item.uid && <Text style={ui.eyebrow}>{item.uid.toUpperCase()}</Text>}<Text style={ui.cardTitle}>{title}</Text>
+            </Pressable>
+            <IconButton icon="bookmark" label={`${t('nav.removeBookmark')} ${title}`} onPress={() => { try {
+              store.toggleBookmark({ url: item.pageUrl, title: item.title, uid: item.uid }); refresh();
+              setStorageError(previous => previous?.kind === 'bookmark' ? null : previous);
+            } catch { setStorageError({ kind: 'bookmark', message: t('error.bookmarkUpdate') }); } }} />
+          </View>;
+        }) : <EmptyState icon="bookmark-outline" title={t('saved.noBookmarks')}>{t('saved.tapBookmark')}</EmptyState>)}
         {history && <>
-          <Section title={t('saved.recentReadings')}>{records.readings.length ? records.readings.map(item => <ReadingCard key={item.pageUrl} item={item} onPress={() => openPage(item.pageUrl)} />) : <EmptyState icon="book-outline" title={t('saved.noRecentReading')}>{t('saved.readingWillAppear')}</EmptyState>}</Section>
-          <Section title={t('saved.recentAudio')}>{listenings.length ? listenings.map(item => <ListeningCard key={trackKey(item.track)} item={item} onPress={() => void resumeAudio(item)} />) : <EmptyState icon="headset-outline" title={t('saved.noRecentAudio')}>{t('saved.audioWillAppear')}</EmptyState>}</Section>
+          <Section title={t('saved.recentReadings')}>{records.readings.length ? records.readings.map(item => <ReadingCard key={item.pageUrl} item={item} title={displayTitle(item.uid, item.title)} onPress={() => openPage(item.pageUrl)} />) : <EmptyState icon="book-outline" title={t('saved.noRecentReading')}>{t('saved.readingWillAppear')}</EmptyState>}</Section>
+          <Section title={t('saved.recentAudio')}>{listenings.length ? listenings.map(item => <ListeningCard key={trackKey(item.track)} item={item} title={displayTitle(item.track.uid, item.track.title)} onPress={() => void resumeAudio(item)} />) : <EmptyState icon="headset-outline" title={t('saved.noRecentAudio')}>{t('saved.audioWillAppear')}</EmptyState>}</Section>
         </>}
       </ScrollView>}
     </View>
@@ -446,21 +471,21 @@ function Companion({ store }: { store: ProgressStore }) {
   </SafeAreaView>;
 }
 
-function ReadingCard({ item, onPress }: { item: SavedReading; onPress(): void }) {
+function ReadingCard({ item, title = item.title, onPress }: { item: SavedReading; title?: string; onPress(): void }) {
   const { language, t } = useLanguage();
-  return <Pressable accessibilityRole="button" accessibilityLabel={t('reading.continue', { title: item.title })} onPress={onPress} style={({ pressed }) => [ui.card, pressed && ui.pressed]}>
+  return <Pressable accessibilityRole="button" accessibilityLabel={t('reading.continue', { title })} onPress={onPress} style={({ pressed }) => [ui.card, pressed && ui.pressed]}>
     <View style={ui.row}><Text style={[ui.eyebrow, ui.grow]}>{item.uid?.toUpperCase() ?? t('reading.continueAll')}</Text><Text style={ui.small}>{dateLabel(item.updatedAt, language)}</Text></View>
-    <Text style={ui.cardTitle}>{cleanTitle(item.title)}</Text><ProgressBar value={item.scrollRatio} />
+    <Text style={ui.cardTitle}>{cleanTitle(title)}</Text><ProgressBar value={item.scrollRatio} />
     <View style={ui.row}><Text style={[ui.small, ui.grow]}>{item.segmentId
       ? t('reading.segment', { segment: item.segmentId })
       : t('reading.position', { percent: Math.round(item.scrollRatio * 100) })}</Text><Icon name="arrow-forward-outline" size={18} /></View>
   </Pressable>;
 }
-function ListeningCard({ item, onPress }: { item: SavedListening; onPress(): void }) {
+function ListeningCard({ item, title = item.track.title, onPress }: { item: SavedListening; title?: string; onPress(): void }) {
   const { language, t } = useLanguage();
-  return <Pressable accessibilityRole="button" accessibilityLabel={t('listening.continue', { title: item.track.title, version: item.track.version.label })} onPress={onPress} style={({ pressed }) => [ui.card, pressed && ui.pressed]}>
+  return <Pressable accessibilityRole="button" accessibilityLabel={t('listening.continue', { title, version: item.track.version.label })} onPress={onPress} style={({ pressed }) => [ui.card, pressed && ui.pressed]}>
     <View style={ui.row}><Icon name="headset-outline" size={18} /><Text style={[ui.eyebrow, ui.grow]}>{item.track.uid.toUpperCase()}</Text><Text style={ui.small}>{dateLabel(item.updatedAt, language)}</Text></View>
-    <Text style={ui.cardTitle}>{item.track.title}</Text><Text style={ui.small}>{item.track.version.label}</Text>
+    <Text style={ui.cardTitle}>{title}</Text><Text style={ui.small}>{item.track.version.label}</Text>
     <ProgressBar value={item.position / item.duration} /><Text style={ui.small}>{item.completed ? t('listening.completed') : `${clock(item.position)} / ${clock(item.duration)}`}</Text>
   </Pressable>;
 }

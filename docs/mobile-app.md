@@ -21,14 +21,17 @@ và gap.
 
 Giao diện hỗ trợ tiếng Anh và tiếng Việt. Lần mở đầu, app chọn ngôn ngữ đầu tiên
 được hệ điều hành ưu tiên mà app hỗ trợ; nếu không có, dùng tiếng Anh. Lựa chọn
-được lưu riêng trên thiết bị và có thể đổi trong Cài đặt. Tùy chọn giao diện
-không nằm trong tệp sao lưu tiến độ. Dữ liệu kinh văn vẫn giữ tiêu đề và văn bản
-theo edition; đổi ngôn ngữ giao diện không dịch hay sửa nội dung kinh.
+được lưu riêng trên thiết bị và có thể đổi trong Cài đặt. Giao diện tiếng Anh mở
+lớp English làm mặc định; giao diện tiếng Việt mở Việt 2026. Tên bài lấy từ bản
+đang chọn, dùng Pāli khi edition English không có tên Anh. Đoạn English thiếu vẫn
+hiện rõ là thiếu; không tự thay bằng tiếng Việt. Người đọc vẫn có thể chọn Pāli
+hoặc lớp khác trong bài. Tùy chọn giao diện không nằm trong tệp sao lưu tiến độ.
 
 Home chọn một gợi ý đọc mỗi ngày từ các bài ngắn đã xuất bản có bản dịch dự án
-ngoại tuyến. Việc chọn dựa trên ngày địa phương, không gọi mạng, không ghi lịch
-sử hay chuỗi ngày. Đây là lời gợi ý để khám phá thư viện, không phải lộ trình
-thực hành do hội đồng biên tập xác nhận.
+ngoại tuyến. Với giao diện English, gợi ý chỉ chọn bài có đoạn English trong gói.
+Việc chọn dựa trên ngày địa phương, không gọi mạng, không ghi lịch sử hay chuỗi
+ngày. Đây là lời gợi ý để khám phá thư viện, không phải lộ trình thực hành do
+hội đồng biên tập xác nhận.
 
 Ứng dụng hiện dùng Expo SDK 58, React 19.3 và React Native 0.88. Các dependency của
 app có lockfile riêng; cài trong `apps/mobile`, không nâng dependency của Astro để
@@ -325,6 +328,12 @@ Tên và nội dung trang cửa hàng theo từng ngôn ngữ nằm ở
 - Build có chữ ký dựng trên máy: `scripts/release-ios.sh` (Xcode, chữ ký phân phối của
   team trong `app.config.ts`) và `scripts/release-android.sh` (AAB ký bằng upload key;
   Google ký lại bằng app signing key qua Play App Signing).
+- Nếu keychain có nhiều chứng thư phân phối cùng tên, đặt `IOS_SIGNING_CERTIFICATE`
+  thành SHA-1 của chứng thư nằm trong provisioning profile App Store. Mặc định theo
+  tên có thể chọn nhầm chứng thư khác cùng team.
+- Nếu macOS keychain có nhiều chứng thư phân phối cùng tên, đặt
+  `IOS_SIGNING_CERTIFICATE` thành SHA-1 của chứng thư nằm trong provisioning profile.
+  Script mặc định chọn theo tên `iPhone Distribution`, có thể không khớp profile.
 - Khóa API và upload key nằm **ngoài repo**. Với Android, `store.env` chứa quyền gọi Play API;
   `signing.env` riêng lấy từ bản sao lưu khóa chứa đường dẫn keystore và mật khẩu upload.
   Source `store.env` trước, rồi source `signing.env` để cấu hình chữ ký có hiệu lực.
@@ -333,6 +342,9 @@ Tên và nội dung trang cửa hàng theo từng ngôn ngữ nằm ở
   App Privacy không có API, khai trong App Store Connect. `store_play.py` đẩy listing,
   đồ họa, bundle và bản phát hành production; bản đầu tiên chỉ được để `draft` và gửi
   duyệt từ Play Console. Các khai báo App content của Play cũng làm trong Console.
+- Khi thay một build đang chờ duyệt, chỉ chạy
+  `python3 scripts/store_asc.py replace-review <old-build> <new-build>` sau khi build mới
+  ở trạng thái `VALID`. Lệnh kiểm tra đúng phiên bản và build, rồi gỡ đúng item đang chờ.
 - `AudioPlayer.playbackRate` của expo-audio trên iOS không gán được; dùng `setPlaybackRate`.
 - Website native bridge vẫn có test riêng cho các client web khác; app reader không
   dùng WebView hay bridge để mở văn bản.

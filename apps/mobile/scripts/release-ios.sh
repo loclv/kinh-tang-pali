@@ -3,6 +3,7 @@
 #
 #   source ~/.config/kinh-tang-pali/store.env   # ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH
 #   set APP_BUILD_NUMBER to the next unused build number, then run this script
+#   set IOS_SIGNING_CERTIFICATE to the profile certificate's SHA-1 if same-name identities exist
 #
 # The archive is signed by Xcode's automatic development signing (team from app.config.ts),
 # authenticated with the App Store Connect API key; the export re-signs it with the
@@ -19,7 +20,12 @@ cd "$(dirname "$0")/.."
 export LANG=en_US.UTF-8 EXPO_PUBLIC_APP_VARIANT=production
 team="${IOS_TEAM_ID:-7MBXZKYSY4}"
 profile="${IOS_PROFILE_NAME:-Kinh Tang Pali App Store}"
+signing_certificate="${IOS_SIGNING_CERTIFICATE:-iPhone Distribution}"
 bundle="io.github.streamentry.kinhtangpali"
+if [[ "$signing_certificate" != "iPhone Distribution" && ! "$signing_certificate" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+  echo "IOS_SIGNING_CERTIFICATE must be 'iPhone Distribution' or a certificate SHA-1 fingerprint" >&2
+  exit 1
+fi
 
 npm --prefix ../.. run source:sync:manifest
 npm --prefix ../.. run mobile:database
@@ -66,7 +72,7 @@ cat > "$options" <<PLIST
   <key>destination</key><string>export</string>
   <key>teamID</key><string>$team</string>
   <key>signingStyle</key><string>manual</string>
-  <key>signingCertificate</key><string>iPhone Distribution</string>
+  <key>signingCertificate</key><string>$signing_certificate</string>
   <key>provisioningProfiles</key>
   <dict><key>$bundle</key><string>$profile</string></dict>
   <key>uploadSymbols</key><true/>

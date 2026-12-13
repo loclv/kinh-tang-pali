@@ -16,11 +16,12 @@ export function localDateKey(date: Date): string {
 }
 
 /** Pick one published project sutta from the local seven-day reading rotation. */
-export function dailyReadingForDate(catalog: OfflineCatalog, date: Date): OfflineCatalogItem | null {
+export function dailyReadingForDate(catalog: OfflineCatalog, date: Date, language: 'en' | 'vi' = 'vi'): OfflineCatalogItem | null {
   const byUid = new Map(catalog.collections.flatMap(collection => collection.documents).map(item => [item.uid, item]));
   const candidates = DAILY_READING_UIDS.map(uid => byUid.get(uid))
     .filter((item): item is OfflineCatalogItem => Boolean(item && item.status === 'published'
-      && item.hasProjectData && item.segmentCount > 0 && item.segmentCount <= 90));
+      && item.hasProjectData && item.segmentCount > 0 && item.segmentCount <= 90
+      && (language === 'vi' || item.hasEnglishText === true)));
   if (!candidates.length) return null;
   const day = date.getDay();
   return candidates[((day % candidates.length) + candidates.length) % candidates.length];

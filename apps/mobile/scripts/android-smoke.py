@@ -98,12 +98,14 @@ LANGUAGE_COPY = {
         "library_title": "Five Nikāyas", "library_search": "Search all sutta text",
         "search_placeholder": "Search Pāli, English, or Vietnamese", "clear_search": "Clear search",
         "middle_discourses": "Middle Discourses", "sutta_text": "SUTTA TEXT",
-        "sutta_title": "Kinh Pháp Môn Căn Bản", "reader_layer": "Vietnamese 2026", "listen": "Listen",
+        "sutta_title": "The Root of All Things", "reader_layer": "English", "english_content": "So I have heard.", "listen": "Listen",
+        "next_track_title": "Heirs in the Teaching",
         "bookmarks": "Bookmarks", "recent": "Recent", "audio_header": "AUDIO", "play": "Play",
+        "audio_mn2_title": "All the Defilements",
         "show_details_prefix": "Show details for", "hide_details_prefix": "Hide details for",
         "listening": "LISTENING", "playback_position": "Playback position", "auto_next": "Auto-next",
         "auto_next_toggle": "Automatically play the next audio track", "pause": "Pause",
-        "queue_marker": "remaining ·", "playback_rate": "Playback speed 1.15×",
+        "queue_marker": "remaining ·", "playback_rate": "Playback speed 1.15×", "selected_rate": "Selected speed 1.15×",
         "continue_reading_prefix": "Continue reading",
     },
     "vi": {
@@ -119,11 +121,13 @@ LANGUAGE_COPY = {
         "search_placeholder": "Tìm Pāli, English, Việt", "clear_search": "Xóa từ khóa", "middle_discourses": "Trung Bộ",
         "sutta_text": "KINH VĂN",
         "sutta_title": "Kinh Pháp Môn Căn Bản", "reader_layer": "Việt 2026", "listen": "Nghe",
+        "next_track_title": "Kinh Thừa Tự Pháp",
         "bookmarks": "Dấu trang", "recent": "Gần đây", "audio_header": "BẢN NGHE", "play": "Phát",
+        "audio_mn2_title": "Kinh Tất Cả Các Lậu Hoặc",
         "show_details_prefix": "Xem thông tin", "hide_details_prefix": "Ẩn thông tin",
         "listening": "ĐANG NGHE", "playback_position": "Vị trí phát", "auto_next": "Tự chuyển",
         "auto_next_toggle": "Tự chuyển sang bài nghe kế tiếp", "pause": "Tạm dừng",
-        "queue_marker": "bài ·", "playback_rate": "Tốc độ 1.15×",
+        "queue_marker": "bài ·", "playback_rate": "Tốc độ 1.15×", "selected_rate": "Tốc độ đã chọn 1.15×",
         "continue_reading_prefix": "Đọc tiếp",
     },
 }
@@ -168,6 +172,14 @@ def find_label(root: ET.Element, package: str, label: str) -> ET.Element | None:
         # element. A Text child is tappable at the same point as its Pressable.
         matches.append((wanted not in labels, (right - left) * (bottom - top), node))
     return min(matches, key=lambda item: item[:2])[2] if matches else None
+
+
+EXTERNAL_SURFACE_PACKAGES = (
+    "com.android.documentsui", "com.google.android.documentsui",
+    "com.android.intentresolver", "com.google.android.intentresolver",
+    "com.android.chooser", "com.android.permissioncontroller",
+    "com.google.android.permissioncontroller",
+)
 
 
 def crash_marker(log: str, package: str) -> str | None:
@@ -291,12 +303,33 @@ class Smoke:
             self.logfile.close()
 
     def assert_alive(self):
-        try:
-            pid = self.command("shell", "pidof", "-s", self.args.package, timeout=5).strip()
-        except SmokeFailure as error:
-            raise SmokeFailure(f"App process {self.args.package} is no longer running. Inspect logcat.txt.") from error
-        if not pid:
-            raise SmokeFailure(f"App process {self.args.package} is no longer running. Inspect logcat.txt.")
+        last_problem = "pidof returned no process ID."
+        consecutive_timeouts = 0
+        for attempt in range(12):
+            try:
+                pid = self.command("shell", "pidof", "-s", self.args.package, timeout=3).strip()
+                if pid:
+                    return
+                last_problem = "pidof returned no process ID."
+                consecutive_timeouts = 0
+            except SmokeFailure as error:
+                last_problem = str(error)
+                if "timed out" in last_problem:
+                    consecutive_timeouts += 1
+                    if consecutive_timeouts >= 2:
+                        raise SmokeFailure(
+                            f"Could not confirm app process {self.args.package} through ADB. Inspect logcat.txt. {last_problem}"
+                        ) from error
+                elif (
+                    ("pidof" in last_problem and "failed (" in last_problem)
+                    or "device offline" in last_problem
+                ):
+                    consecutive_timeouts = 0
+                else:
+                    raise SmokeFailure(f"Could not confirm app process {self.args.package}. Inspect logcat.txt. {last_problem}") from error
+            if attempt < 11:
+                time.sleep(0.5)
+        raise SmokeFailure(f"Could not confirm app process {self.args.package}. Inspect logcat.txt. {last_problem}")
 
     def dump(self, cleanup: bool = False) -> tuple[ET.Element, bytes]:
         remote = "/data/local/tmp/kinh-tang-pali-smoke.xml"
@@ -311,7 +344,7 @@ class Smoke:
         self.screenshot(name, cleanup=cleanup)
 
     def screenshot(self, name: str, cleanup: bool = False):
-        png = self.command("exec-out", "screencap", "-p", timeout=10, cleanup=cleanup, binary=True)
+        png = self.command("exec-out", "screencap", "-p", timeout=30, cleanup=cleanup, binary=True)
         if not png.startswith(b"\x89PNG\r\n\x1a\n"):
             raise SmokeFailure("Android screenshot did not return a PNG.")
         (self.output / f"{name}.png").write_bytes(png)
@@ -330,7 +363,8 @@ class Smoke:
         print("RECOVERED Pixel Launcher ANR; app process is still alive.", flush=True)
         return True
 
-    def wait_for(self, name: str, *labels: str, timeout: float = 35) -> ET.Element:
+    def wait_for(self, name: str, *labels: str, timeout: float = 35,
+                 interrupted_home_tap: int | None = None) -> ET.Element:
         until = min(self.deadline, time.monotonic() + timeout)
         last_problem = "No UI hierarchy returned."
         while time.monotonic() < until:
@@ -348,10 +382,43 @@ class Smoke:
                     print(f"PASS {name}: {' | '.join(labels)}", flush=True)
                     return root
                 last_problem = "Missing native labels: " + ", ".join(missing)
+                # The system launcher dialog can consume a tap after the UI dump.
+                # Only replay navigation if Home is still visible after recovery.
+                if (interrupted_home_tap is not None
+                        and len(self.report["emulator_recoveries"]) > interrupted_home_tap
+                        and find_label(root, self.args.package, self.copy("open_library")) is not None
+                        and find_label(root, self.args.package, self.copy("choose_sutta")) is not None):
+                    interrupted_home_tap = None
+                    self.tap_observed(root, self.copy("open_library"))
             except (SmokeFailure, ET.ParseError) as error:
                 last_problem = str(error)
             time.sleep(0.5)
         raise SmokeFailure(f"Timed out waiting for {name}. {last_problem}")
+
+    def wait_for_tappable(self, name: str, label: str, timeout: float = 15, minimum_pixels: int = 40) -> ET.Element:
+        until = min(self.deadline, time.monotonic() + timeout)
+        last_problem = f"Control {label!r} has no visible bounds."
+        while time.monotonic() < until:
+            self.assert_alive()
+            try:
+                root, xml = self.dump()
+                if self.recover_launcher_anr(root):
+                    time.sleep(0.5)
+                    continue
+                node = find_label(root, self.args.package, label)
+                rectangle = bounds(node) if node is not None else None
+                if rectangle:
+                    left, top, right, bottom = rectangle
+                    if min(right - left, bottom - top) >= minimum_pixels:
+                        self.snapshot(name, xml)
+                        self.report["checks"].append({"name": name, "label": label, "bounds": list(rectangle)})
+                        print(f"PASS {name}: tappable {label}", flush=True)
+                        return root
+                    last_problem = f"Control {label!r} is clipped to {right - left}x{bottom - top} pixels."
+            except (SmokeFailure, ET.ParseError) as error:
+                last_problem = str(error)
+            time.sleep(0.5)
+        raise SmokeFailure(f"Timed out waiting for a tappable {label!r}. {last_problem}")
 
     def wait_for_selected(self, name: str, label: str, timeout: float = 15) -> ET.Element:
         until = min(self.deadline, time.monotonic() + timeout)
@@ -391,18 +458,48 @@ class Smoke:
             raise SmokeFailure("The reader showed a first-run download/preparation state: " + ", ".join(found))
 
     def tap(self, root: ET.Element, label: str):
-        # Layout can settle after a screen first exposes its labels, especially
-        # when Android applies the status-bar inset. Tap from a fresh tree.
-        current, _ = self.dump()
-        node = find_label(current, self.args.package, label)
+        # A fresh dump avoids stale coordinates after layout settles. UIAutomator
+        # can briefly return a hierarchy with labels but no bounds after a
+        # launcher recovery, so retry that transient state before failing.
+        until = min(self.deadline, time.monotonic() + 4)
+        last_problem = "No UI hierarchy returned."
+        while time.monotonic() < until:
+            try:
+                current, _ = self.dump()
+                if self.recover_launcher_anr(current):
+                    last_problem = "Recovered a Pixel Launcher ANR while the app process remained alive."
+                    time.sleep(0.5)
+                    continue
+                node = find_label(current, self.args.package, label)
+                rectangle = bounds(node) if node is not None else None
+                if rectangle:
+                    left, top, right, bottom = rectangle
+                    self.command("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+                    return
+                last_problem = f"Control {label!r} is not yet visible or has no accessibility bounds."
+            except (SmokeFailure, ET.ParseError) as error:
+                last_problem = str(error)
+            time.sleep(0.25)
+        raise SmokeFailure(f"Cannot tap native control {label!r} after waiting for accessibility bounds. {last_problem}")
+
+    def tap_observed(self, root: ET.Element, label: str):
+        """Tap a control from the just-verified tree when a fresh dump is unstable."""
+        node = find_label(root, self.args.package, label)
         rectangle = bounds(node) if node is not None else None
         if not rectangle:
-            raise SmokeFailure(f"Cannot tap native control {label!r}: no observed bounds.")
+            raise SmokeFailure(f"Cannot tap observed control {label!r}: no visible bounds.")
         left, top, right, bottom = rectangle
         self.command("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
 
-    def dismiss_external_surface(self, name: str, *labels: str) -> ET.Element:
-        for _ in range(3):
+    def dismiss_external_surface(
+        self, name: str, *labels: str, external_name: str, timeout: float = 45,
+    ) -> ET.Element:
+        until = min(self.deadline, time.monotonic() + timeout)
+        external_seen = False
+        last_back = 0.0
+        last_problem = f"Waiting for {external_name} to open."
+        while time.monotonic() < until:
+            self.assert_alive()
             try:
                 root, xml = self.dump()
                 if self.recover_launcher_anr(root):
@@ -412,14 +509,44 @@ class Smoke:
                 top = re.search(r"topResumedActivity=([^\r\n]+)", activity)
             except (SmokeFailure, ET.ParseError):
                 root = None
+                xml = b""
                 top = None
-            if root is not None and top is not None and self.args.package in top.group(1) \
-                and all(find_label(root, self.args.package, label) is not None for label in labels):
-                self.snapshot(name, xml)
-                self.report["checks"].append({"name": name, "labels": list(labels)})
-                return root
-            self.command("shell", "input", "keyevent", "KEYCODE_BACK")
-        return self.wait_for(name, *labels, timeout=15)
+
+            activity_name = top.group(1) if top is not None else ""
+            if root is not None and self.args.package in activity_name:
+                missing = [label for label in labels if find_label(root, self.args.package, label) is None]
+                if external_seen and not missing:
+                    self.snapshot(name, xml)
+                    self.report["checks"].append({"name": name, "labels": list(labels), "external_surface": external_name})
+                    return root
+                last_problem = (
+                    f"App is foreground but has not restored: {', '.join(missing)}."
+                    if missing else f"App is foreground; waiting for {external_name} to open."
+                )
+            elif any(package in activity_name for package in EXTERNAL_SURFACE_PACKAGES):
+                if not external_seen:
+                    try:
+                        self.screenshot(external_name)
+                    except SmokeFailure as error:
+                        # OS chooser animation or graphics can make a system
+                        # screenshot time out. Keep the functional dismissal
+                        # test moving and record the missing visual evidence.
+                        self.report.setdefault("screenshot_failures", []).append({
+                            "name": external_name, "error": str(error),
+                        })
+                        print(f"WARN could not capture {external_name}: {error}", flush=True)
+                    self.report["checks"].append({"name": external_name, "external_activity": activity_name})
+                    external_seen = True
+                if time.monotonic() - last_back >= 1.0:
+                    self.command("shell", "input", "keyevent", "KEYCODE_BACK")
+                    last_back = time.monotonic()
+                last_problem = f"Dismissed {activity_name}; waiting for the app to return."
+            elif activity_name:
+                last_problem = f"Unexpected foreground activity {activity_name}; no Back key sent."
+            else:
+                last_problem = "Android did not report a resumed activity; no Back key sent."
+            time.sleep(0.25)
+        raise SmokeFailure(f"Timed out waiting for {name}. {last_problem}")
 
     def launch(self, name: str):
         self.command("shell", "am", "force-stop", self.args.package)
@@ -442,7 +569,29 @@ class Smoke:
         if observed != (b"1" if enabled else b"0"):
             raise SmokeFailure(f"Android did not apply airplane mode {action}: {observed!r}")
 
-    def wait_for_media_speed(self, name: str, expected: float, timeout: float = 15) -> ET.Element:
+    def wait_for_media_state(self, name: str, title: str, expected_state: str, timeout: float = 20) -> str:
+        until = min(self.deadline, time.monotonic() + timeout)
+        last_state = "no active app media session"
+        while time.monotonic() < until:
+            self.assert_alive()
+            try:
+                media = self.command("shell", "dumpsys", "media_session", timeout=10).decode("utf-8", errors="replace")
+                start = media.find(f"package={self.args.package}")
+                end = media.find("\nAudio playback", start) if start >= 0 else -1
+                block = media[start:end if end >= 0 else None] if start >= 0 else ""
+                match = re.search(r"state=PlaybackState \{state=([A-Z]+)", block)
+                last_state = match.group(1) if match else "unknown state"
+                if title in block and last_state == expected_state:
+                    self.report["checks"].append({"name": name, "media_session_state": last_state})
+                    (self.output / f"{name}.txt").write_text(block, encoding="utf-8")
+                    print(f"PASS {name}: {title} · {last_state}", flush=True)
+                    return block
+            except SmokeFailure:
+                pass
+            time.sleep(0.5)
+        raise SmokeFailure(f"MediaSession did not reach {expected_state} for {title} (last: {last_state}).")
+
+    def wait_for_media_speed(self, name: str, expected: float, title: str, timeout: float = 15) -> None:
         until = min(self.deadline, time.monotonic() + timeout)
         last_observed = "no active app media session"
         while time.monotonic() < until:
@@ -456,13 +605,12 @@ class Smoke:
                 if match:
                     actual = float(match.group(1))
                     last_observed = f"{actual:g}x"
-                    if "state=PLAYING" in block and abs(actual - expected) < 0.001:
-                        root, xml = self.dump()
-                        self.snapshot(name, xml)
+                    if "state=PLAYING" in block and title in block and abs(actual - expected) < 0.001:
+                        self.screenshot(name)
                         self.report["checks"].append({"name": name, "media_session_speed": actual})
                         self.report["playback_rate"] = actual
                         print(f"PASS {name}: native playback speed {actual:g}x", flush=True)
-                        return root
+                        return
             except (SmokeFailure, ET.ParseError):
                 pass
             time.sleep(0.5)
@@ -487,6 +635,26 @@ class Smoke:
         self.assert_no_first_run_download(home)
         self.report["first_launch_seconds"] = round(time.monotonic() - first_launch, 2)
         self.report["language_detection"]["first_launch_ui"] = self.language
+        if self.language == "en":
+            recoveries = len(self.report["emulator_recoveries"])
+            self.tap(home, self.copy("open_library"))
+            library = self.wait_for("01a-library-english-first", "Five Nikāyas", "The Root of All Things",
+                                    interrupted_home_tap=recoveries, timeout=60)
+            if find_label(library, self.args.package, "Kinh Pháp Môn Căn Bản") is not None:
+                raise SmokeFailure("The English first-launch library showed a Vietnamese sutta title.")
+            self.tap(library, "The Root of All Things")
+            reader = self.wait_for("01b-reader-english-first", "The Root of All Things", self.copy("english_content"))
+            if find_label(reader, self.args.package, "Kinh Pháp Môn Căn Bản") is not None:
+                raise SmokeFailure("The English first-launch reader showed a Vietnamese sutta title.")
+            if find_label(reader, self.args.package, "Vietnamese 2026 · Published") is not None:
+                raise SmokeFailure("The English reader showed the Vietnamese project status as its active edition.")
+            if find_label(reader, self.args.package, "Current Vietnamese") is not None:
+                raise SmokeFailure("The reader showed a current Vietnamese tab with no offline passages.")
+            self.wait_for_selected("01c-english-layer-first-launch", "English")
+            self.tap(reader, "Back")
+            library = self.wait_for("01d-library-after-english-first", "Five Nikāyas")
+            self.tap(library, "Home")
+            home = self.wait_for("01e-home-after-english-first", "Read", "Home")
         self.tap(home, self.copy("settings"))
         settings = self.wait_for(
             "02-settings", self.copy("settings_title"), self.copy("language"), self.copy("backup"),
@@ -506,12 +674,14 @@ class Smoke:
             self.report["checks"].append({"name": "02-language-auto-vietnamese", "selected": "vi"})
         self.report["language_detection"]["language_after_explicit_selection"] = self.language
         self.tap(settings, "Xuất bản sao lưu")
-        self.screenshot("02a-export-share")
-        settings = self.dismiss_external_surface("02a-settings-after-export", "Cài đặt & sao lưu", "Sao lưu")
+        settings = self.dismiss_external_surface(
+            "02a-settings-after-export", "Cài đặt & sao lưu", "Sao lưu", external_name="02a-export-share",
+        )
         settings = self.wait_for("02aa-settings-ready-after-export", "Sao lưu", "Xuất bản sao lưu", "Nhập bản sao lưu")
         self.tap(settings, "Nhập bản sao lưu")
-        self.screenshot("02b-import-picker")
-        settings = self.dismiss_external_surface("02b-settings-after-cancel-import", "Cài đặt & sao lưu", "Sao lưu")
+        settings = self.dismiss_external_surface(
+            "02b-settings-after-cancel-import", "Cài đặt & sao lưu", "Sao lưu", external_name="02b-import-picker",
+        )
         settings = self.wait_for("02bb-settings-ready-after-cancel-import", "Sao lưu", "Xuất bản sao lưu", "Nhập bản sao lưu")
         self.tap(settings, "Đóng cài đặt")
         home = self.wait_for("03-home-after-settings", "Đọc", "Đã lưu")
@@ -521,7 +691,11 @@ class Smoke:
             self.report["checks"].append({"name": "04-saved-empty-bookmarks"})
             self.snapshot("04a-saved-empty-bookmarks", self.dump()[1])
         self.tap(saved, "Gần đây")
-        saved = self.wait_for("04b-saved-recent", "Bài đọc gần đây", "Audio gần đây", "Chưa có bài đọc", "Chưa có audio")
+        saved = self.wait_for("04b-saved-recent", "Bài đọc gần đây", "Audio gần đây", "Chưa có audio")
+        if self.report["language_detection"]["first_launch_ui"] == "en":
+            self.wait_for("04b-saved-reading-title-vietnamese", "Kinh Pháp Môn Căn Bản")
+        else:
+            self.wait_for("04b-saved-no-recent-reading", "Chưa có bài đọc")
         self.tap(saved, "Dấu trang")
         saved = self.wait_for("04c-saved-bookmarks", "Dấu trang", "Gần đây")
         self.tap(saved, "Trang chủ")
@@ -551,7 +725,11 @@ class Smoke:
         library = self.wait_for("07-search-matching-results", "Kinh Pháp Môn Căn Bản")
         self.command("shell", "input", "keyevent", "KEYCODE_DEL", "KEYCODE_DEL", "KEYCODE_DEL")
         library = self.wait_for("07-search-cleared-by-keyboard", "Kinh Pháp Môn Căn Bản")
+        library = self.tap(library, "Tìm trong toàn bộ kinh văn")
         self.command("shell", "input", "text", "zzzxqv")
+        # Dismiss the keyboard so the empty-state message is within the visible
+        # viewport before checking it and its clear-search action.
+        self.command("shell", "input", "keyevent", "KEYCODE_ENTER")
         library = self.wait_for("07-search-no-results", "Không có kết quả", "Xóa từ khóa")
         self.tap(library, "Xóa từ khóa")
         library = self.wait_for("07-search-offline", "Kinh Pháp Môn Căn Bản")
@@ -641,16 +819,27 @@ class Smoke:
             "offline", "Audio · internet required", "Choose a sutta", "Today's reading",
         )
         self.tap(home, "Open library")
-        library = self.wait_for("17e-library-en", "Five Nikāyas", "Search all sutta text", "Kinh Pháp Môn Căn Bản")
+        library = self.wait_for("17e-library-en", "Five Nikāyas", "Search all sutta text", "The Root of All Things")
+        if find_label(library, self.args.package, "Kinh Pháp Môn Căn Bản") is not None:
+            raise SmokeFailure("The English library showed a Vietnamese sutta title after changing language.")
         self.tap(library, "Middle Discourses")
         library = self.wait_for_selected("17f-library-middle-discourses-en", "Middle Discourses")
-        self.tap(library, "Kinh Pháp Môn Căn Bản")
-        reader = self.wait_for("17g-reader-en", "Kinh Pháp Môn Căn Bản", "Passage mn1:")
+        self.tap(library, "The Root of All Things")
+        reader = self.wait_for("17g-reader-en", "The Root of All Things", "Passage mn1:")
+        if find_label(reader, self.args.package, "Kinh Pháp Môn Căn Bản") is not None:
+            raise SmokeFailure("The English reader showed a Vietnamese sutta title after changing language.")
+        if find_label(reader, self.args.package, "Vietnamese 2026 · Published") is not None:
+            raise SmokeFailure("The English reader showed the Vietnamese project status as its active edition.")
+        if find_label(reader, self.args.package, "Current Vietnamese") is not None:
+            raise SmokeFailure("The reader showed a current Vietnamese tab with no offline passages.")
+        self.command("shell", "input", "swipe", "500", "300", "500", "1800", "350")
+        reader = self.wait_for("17g-english-content", self.copy("english_content"))
         self.command("shell", "input", "swipe", "500", "450", "500", "1450", "350")
         reader = self.wait_for(
-            "17h-reader-controls-en", "Kinh Pháp Môn Căn Bản", "Pāli", "English", "Vietnamese 2026",
+            "17h-reader-controls-en", "The Root of All Things", "Pāli", "English", "Vietnamese 2026",
             "Decrease text size", "Increase text size", "Listen",
         )
+        self.wait_for_selected("17h-english-layer-selected", "English")
         self.tap(reader, "Back")
         library = self.wait_for("17i-library-after-reader-en", "Five Nikāyas", "Saved")
         self.tap(library, "Saved")
@@ -695,23 +884,33 @@ class Smoke:
         expanded_info_label = f"{self.copy('hide_details_prefix')} {version_label}"
         if find_label(choices, self.args.package, info_label) is None:
             raise SmokeFailure("Audio version details control is missing.")
-        self.tap(choices, info_label)
+        self.tap_observed(choices, info_label)
         choices = self.wait_for("21a-audio-version-details", expanded_info_label)
-        self.tap(choices, expanded_info_label)
+        self.tap_observed(choices, expanded_info_label)
         choices = self.wait_for("21b-audio-version-details-closed", info_label)
-        self.tap(choices, label)
+        self.tap_observed(choices, label)
 
+        audio_title = self.copy("audio_mn2_title")
+        self.wait_for_media_state("22-media-mn2-playing", audio_title, "PLAYING", timeout=60)
+        self.command("shell", "input", "keyevent", "KEYCODE_MEDIA_PAUSE")
+        self.wait_for_media_state("22-media-mn2-paused", audio_title, "PAUSED", timeout=15)
         player = self.wait_for(
-            "22-player-mn2", f"MN2 · {self.copy('sutta_text')}",
-            self.copy("playback_position"), self.copy("auto_next"), self.copy("pause"), timeout=60
+            "22-player-mn2-paused", f"MN2 · {self.copy('sutta_text')}",
+            self.copy("playback_position"), self.copy("auto_next"), self.copy("play"), timeout=20
         )
         show_details = "Show audio details" if self.language == "en" else "Xem thông tin bản nghe"
         hide_details = "Hide audio details" if self.language == "en" else "Ẩn thông tin bản nghe"
         if find_label(player, self.args.package, show_details) is not None:
-            self.tap(player, show_details)
+            self.command("shell", "input", "swipe", "500", "1800", "500", "600", "350")
+            player = self.wait_for_tappable("22-player-details-visible", show_details)
+            self.tap_observed(player, show_details)
             player = self.wait_for("22-player-details-open", hide_details)
-            self.tap(player, hide_details)
+            self.command("shell", "input", "swipe", "500", "1800", "500", "600", "350")
+            player = self.wait_for_tappable("22-player-details-hide-visible", hide_details)
+            self.tap_observed(player, hide_details)
             player = self.wait_for("22-player-details-closed", show_details)
+        self.command("shell", "input", "swipe", "500", "600", "500", "2000", "350")
+        player = self.wait_for("22-player-controls-paused", self.copy("play"), self.copy("auto_next"), self.copy("playback_rate"))
         queue = find_label(player, self.args.package, self.copy("queue_marker"))
         if queue is None:
             raise SmokeFailure("MN2 audio opened without a queued next track; auto-next cannot be verified.")
@@ -719,8 +918,8 @@ class Smoke:
         if toggle is None:
             raise SmokeFailure("The auto-next switch is missing from the player.")
         if toggle.get("checked") != "true":
-            self.tap(player, self.copy("auto_next_toggle"))
-            player = self.wait_for("22-player-mn2-auto-next", self.copy("auto_next"), self.copy("pause"))
+            self.tap_observed(player, self.copy("auto_next_toggle"))
+            player = self.wait_for("22-player-mn2-auto-next", self.copy("auto_next"), self.copy("play"))
             toggle = find_label(player, self.args.package, self.copy("auto_next_toggle"))
         if toggle is None or toggle.get("checked") != "true":
             raise SmokeFailure("Could not enable auto-next for the background playback check.")
@@ -728,8 +927,8 @@ class Smoke:
         rate = find_label(player, self.args.package, self.copy("playback_rate"))
         if rate is None:
             raise SmokeFailure("Playback speed controls are missing.")
-        self.tap(player, self.copy("playback_rate"))
-        player = self.wait_for_media_speed("22a-player-rate", 1.15)
+        self.tap_observed(player, self.copy("playback_rate"))
+        player = self.wait_for("22a-player-rate-selected", self.copy("selected_rate"))
         previous = "previous audio track" if self.language == "en" else "bài nghe trước"
         next_track = "next audio track" if self.language == "en" else "bài nghe kế tiếp"
         if not any(previous in normalized(node.get("content-desc", "")) for node in native_nodes(player, self.args.package)):
@@ -758,11 +957,14 @@ class Smoke:
         # Android's native SeekBar seeks on a track tap. A drag can miss its
         # thumb because accessibility bounds include the touch padding.
         self.command("shell", "input", "tap", str(target_x), str(center_y))
-        # Do not wait for a UI status refresh here. The remaining 20 seconds
-        # provide enough playback time to background before MN2 reaches EOF.
+        player = self.wait_for("22a-player-ready-after-seek", self.copy("play"), self.copy("playback_position"))
+        self.tap_observed(player, self.copy("play"))
+        self.wait_for_media_speed("22a-player-rate", 1.15, audio_title)
+        # The remaining 20 seconds provide enough playback time to background
+        # before MN2 reaches EOF.
         self.report["background_auto_next_input"] = {"from": "MN2", "seek_target_seconds": target}
         self.command("shell", "input", "keyevent", "KEYCODE_HOME")
-        expected_next_title = "Kinh Thừa Tự Pháp"
+        expected_next_title = self.copy("next_track_title")
         background_deadline = min(self.deadline, time.monotonic() + 75)
         last_media_session = ""
         while time.monotonic() < background_deadline:

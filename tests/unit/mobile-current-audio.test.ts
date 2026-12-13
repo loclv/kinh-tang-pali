@@ -154,6 +154,20 @@ test('an already-cancelled resume does not start a network request', async () =>
   assert.equal(requests, 0);
 });
 
+test('audio metadata deadlines reject even when the platform fetch ignores AbortSignal', async () => {
+  const never: typeof fetch = async () => new Promise<Response>(() => {});
+  await assert.rejects(currentAudioPlaylist(track(), siteUrl, never, undefined, 5), { name: 'TimeoutError' });
+  await assert.rejects(currentAudioTrack(track(), siteUrl, never, undefined, 5), { name: 'TimeoutError' });
+});
+
+test('cancellation rejects promptly when the platform fetch never settles', async () => {
+  const controller = new AbortController();
+  const never: typeof fetch = async () => new Promise<Response>(() => {});
+  const pending = currentAudioPlaylist(track(), siteUrl, never, controller.signal, 5_000);
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+});
+
 test('explicit cancellation propagates to fetch and rejects even if fetch ignores the abort', async () => {
   const controller = new AbortController();
   let resolve!: (response: Response) => void;

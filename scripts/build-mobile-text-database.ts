@@ -22,6 +22,9 @@ const collections: Array<{
     uid: string;
     order: number;
     title: string;
+    titleEnglish?: string;
+    titlePali?: string;
+    hasEnglishText: boolean;
     status: string;
     segmentCount: number;
     hasProjectData: boolean;
@@ -78,6 +81,13 @@ for (const definition of COLLECTIONS) {
     }
     const id = documentCount++;
     const audioAvailable = playlist.some(track => track.uid === uid);
+    const suttaTitleSegment = exportDoc.segments.find(segment => segment.id.endsWith(':0.3'));
+    const sectionTitleSegment = exportDoc.segments.find(segment => segment.id.endsWith(':0.2'));
+    const titleEnglish = suttaTitleSegment?.en?.trim()
+      || (!suttaTitleSegment ? sectionTitleSegment?.en?.trim() : undefined);
+    const titlePali = suttaTitleSegment?.pali?.trim() || sectionTitleSegment?.pali?.trim() || doc.paliTitle;
+    const hasEnglishText = exportDoc.segments.some(segment => segment.en?.trim()
+      && !/:0\.\d+$/.test(segment.id));
     const relative = path.join('texts', code, `${uid}.json`);
     writeJson(path.join(OUTPUT, relative), exportDoc);
     documentIds.set(`${code}/${uid}`, id);
@@ -87,13 +97,16 @@ for (const definition of COLLECTIONS) {
       uid,
       order: catalogItem.order,
       title: doc.viTitle,
+      titleEnglish,
+      titlePali,
+      hasEnglishText,
       status: doc.status,
       segmentCount: doc.segments.length,
       hasProjectData: doc.hasProjectData,
       audioAvailable,
     });
     segmentCount += doc.segments.length;
-    addTokens(id, [uid, doc.viTitle, doc.paliTitle, doc.summary, ...exportDoc.segments.flatMap(segment => [
+    addTokens(id, [uid, doc.viTitle, titleEnglish, titlePali, doc.summary, ...exportDoc.segments.flatMap(segment => [
       segment.pali, segment.en, segment.viCurrent, segment.vi, segment.commentVi,
     ])]);
   }

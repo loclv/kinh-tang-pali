@@ -52,8 +52,8 @@ test('daily reading is deterministic by local date and only selects short publis
     collections: [
       {
         code: 'an', titleVi: 'Tăng Chi', titlePali: 'Aṅguttara Nikāya', documents: [
-          { id: 1, collection: 'an', uid: 'an4.55', order: 1, title: 'Published short', status: 'published', segmentCount: 50, hasProjectData: true, audioAvailable: false },
-          { id: 2, collection: 'an', uid: 'an5.41', order: 2, title: 'Another short one', status: 'published', segmentCount: 10, hasProjectData: true, audioAvailable: false },
+          { id: 1, collection: 'an', uid: 'an4.55', order: 1, title: 'Published short', titleEnglish: 'Happy Householders', status: 'published', segmentCount: 50, hasProjectData: true, hasEnglishText: true, audioAvailable: false },
+          { id: 2, collection: 'an', uid: 'an5.41', order: 2, title: 'Another short one', status: 'published', segmentCount: 10, hasProjectData: true, hasEnglishText: false, audioAvailable: false },
           { id: 3, collection: 'an', uid: 'an5.57', order: 3, title: 'Draft', status: 'draft', segmentCount: 20, hasProjectData: true, audioAvailable: false },
           { id: 4, collection: 'an', uid: 'an8.54', order: 4, title: 'No project text', status: 'published', segmentCount: 20, hasProjectData: false, audioAvailable: false },
         ],
@@ -77,6 +77,7 @@ test('daily reading is deterministic by local date and only selects short publis
   assert.ok(['an4.55', 'an5.41'].includes(dayOneMorning?.uid ?? ''));
   assert.ok(dayOneMorning?.uid !== 'sn56.11' && dayOneMorning?.uid !== 'snp2.4');
   assert.equal(dayOneEvening?.uid, dayOneMorning?.uid);
+  assert.equal(dailyReadingForDate(catalog, new Date(2026, 11, 13, 8), 'en')?.uid, 'an4.55');
   assert.notEqual(dailyReadingForDate(catalog, new Date(2026, 11, 14, 8))?.uid, dayOneMorning?.uid);
   const emptyPublishedText = {
     ...catalog,
@@ -87,4 +88,12 @@ test('daily reading is deterministic by local date and only selects short publis
   };
   assert.equal(dailyReadingForDate(emptyPublishedText, new Date(2026, 11, 13, 8))?.uid, 'an4.55');
   assert.equal(dailyReadingForDate({ ...catalog, collections: [{ ...catalog.collections[0], documents: [] }] }, new Date()), null);
+  const noEnglish = {
+    ...catalog,
+    collections: catalog.collections.map(collection => ({
+      ...collection,
+      documents: collection.documents.map(item => ({ ...item, hasEnglishText: false })),
+    })),
+  };
+  assert.equal(dailyReadingForDate(noEnglish, new Date(2026, 11, 13, 8), 'en'), null);
 });
