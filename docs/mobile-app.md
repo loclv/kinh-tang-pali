@@ -325,8 +325,10 @@ Tên và nội dung trang cửa hàng theo từng ngôn ngữ nằm ở
 - Build có chữ ký dựng trên máy: `scripts/release-ios.sh` (Xcode, chữ ký phân phối của
   team trong `app.config.ts`) và `scripts/release-android.sh` (AAB ký bằng upload key;
   Google ký lại bằng app signing key qua Play App Signing).
-- Khóa API và upload key nằm **ngoài repo**; script chỉ đọc từ biến môi trường và
-  Keychain, như ghi ở đầu mỗi script. Không commit khóa, mật khẩu hay tệp môi trường.
+- Khóa API và upload key nằm **ngoài repo**. Với Android, `store.env` chứa quyền gọi Play API;
+  `signing.env` riêng lấy từ bản sao lưu khóa chứa đường dẫn keystore và mật khẩu upload.
+  Source `store.env` trước, rồi source `signing.env` để cấu hình chữ ký có hiệu lực.
+  Giữ các tệp ở nơi riêng tư với quyền `0600` và thư mục `0700`. Không commit khóa, mật khẩu hay tệp môi trường.
 - `store_asc.py` điền listing, giá (miễn phí), quốc gia, ảnh chụp và nộp duyệt;
   App Privacy không có API, khai trong App Store Connect. `store_play.py` đẩy listing,
   đồ họa, bundle và bản phát hành production; bản đầu tiên chỉ được để `draft` và gửi
