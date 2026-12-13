@@ -2,12 +2,13 @@
 # Build a distribution-signed App Store .ipa on this Mac.
 #
 #   source ~/.config/kinh-tang-pali/store.env   # ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH
-#   APP_BUILD_NUMBER=6 scripts/release-ios.sh
+#   set APP_BUILD_NUMBER to the next unused build number, then run this script
 #
 # The archive is signed by Xcode's automatic development signing (team from app.config.ts),
 # authenticated with the App Store Connect API key; the export re-signs it with the
 # "Kinh Tang Pali App Store" distribution profile. Upload is a separate, deliberate step:
-#   xcrun altool --upload-app -t ios -f <ipa> --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+#   API_PRIVATE_KEYS_DIR="$(dirname "$ASC_KEY_PATH")" xcrun altool --upload-app -f <ipa> \
+#     --api-key "$ASC_KEY_ID" --api-issuer "$ASC_ISSUER_ID"
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

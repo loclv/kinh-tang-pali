@@ -141,3 +141,10 @@ test('App Review notes describe the current Home and Saved navigation', () => {
   assert.ok(asc.includes('bookmarks and full history are under Saved'));
   assert.ok(!asc.includes(`tabs 'Đang đọc' / 'Đang nghe'`));
 });
+
+test('iOS upload instructions use current App Store Connect API key flags', () => {
+  const release = readFileSync(new URL('../../apps/mobile/scripts/release-ios.sh', import.meta.url), 'utf8');
+  assert.ok(release.includes('API_PRIVATE_KEYS_DIR="$(dirname "$ASC_KEY_PATH")"'));
+  assert.ok(release.includes('--api-key "$ASC_KEY_ID" --api-issuer "$ASC_ISSUER_ID"'));
+  assert.ok(!release.includes('--apiKey') && !release.includes('--apiIssuer'));
+});
