@@ -79,7 +79,16 @@ test('English app language selects English titles and content while Vietnamese k
     ],
   }, 'en'), 'Nakulapitāsutta');
   assert.equal(documentTitle({ ...document, segments: [document.segments[0]] }, 'en'), 'Middle Discourses 1');
+  assert.equal(documentTitle({
+    ...document,
+    segments: [{ id: 'mn1:0.3', pali: 'Mūlapariyāyasutta', absence: { en: 'not-published-upstream', vi: 'none', viCurrent: 'not-published-upstream' } }],
+  }, 'en'), 'Mūlapariyāyasutta');
   assert.equal(documentTitle({ ...document, segments: [] }, 'en'), 'Mūlapariyāyasutta');
+  assert.equal(documentTitle({
+    ...document,
+    paliTitle: '',
+    segments: [{ id: 'mn1:0.3', absence: { en: 'not-published-upstream', vi: 'none', viCurrent: 'not-published-upstream' } }],
+  }, 'en'), 'MN1');
 
   assert.equal(readerLayerForLanguage('en'), 'english');
   assert.equal(readerLayerForLanguage('vi'), 'vi');

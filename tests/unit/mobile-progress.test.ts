@@ -34,6 +34,8 @@ test('invalid auto-next preferences and reading URLs fail with storage errors', 
   const store = new ProgressStore(backend);
   backend.put('preference', 'auto-next', '{broken', 1);
   assert.throws(() => store.getAutoNext(), ProgressStorageError);
+  backend.put('preference', 'auto-next', '"yes"', 2);
+  assert.throws(() => store.getAutoNext(), ProgressStorageError);
   assert.throws(() => store.getReading('not a URL'), ProgressStorageError);
 });
 
@@ -149,6 +151,8 @@ test('malformed, future-schema and foreign-site backups fail before writing any 
   remote.saveReading(reading());
   remote.saveReading(reading('mn2'));
   const store = new ProgressStore(new MemoryBackend());
+  assert.throws(() => store.importSnapshot(null, siteUrl), ProgressStorageError);
+  assert.throws(() => store.importSnapshot('not a backup', siteUrl), ProgressStorageError);
   const malformed = remote.exportSnapshot();
   malformed.readings[1].scrollRatio = 2;
   assert.throws(() => store.importSnapshot(malformed, siteUrl));

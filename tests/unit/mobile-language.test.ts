@@ -44,6 +44,9 @@ test('known stored and playback errors follow the selected UI language', () => {
     'Danh sách audio của bộ này chưa có trong ứng dụng.');
   assert.equal(translateError('vi', 'This database needs a newer version of the app'),
     'Dữ liệu này cần phiên bản ứng dụng mới hơn. Hãy cập nhật rồi thử lại.');
+  assert.equal(translateError('en', 'Unmapped native error'), 'Unmapped native error');
+  assert.equal(translateError('en', 'Danh sách audio DN chưa có trong ứng dụng.'),
+    'This collection’s audio list is not included in the app.');
 });
 
 test('daily reading is deterministic by local date and only selects short published offline project texts', () => {

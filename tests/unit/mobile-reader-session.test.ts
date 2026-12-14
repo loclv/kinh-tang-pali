@@ -90,12 +90,11 @@ test('untrusted navigation is ignored without retiring the active reader', () =>
 test('retired document IDs stay bounded across long reading histories', () => {
   const h = harness(); h.bridge.receive(ready('document-0'));
   for (let index = 1; index <= 65; index++) {
-    const uid = `mn${index}`;
-    h.bridge.navigate(reading(uid).pageUrl);
-    assert.equal(h.bridge.receive(ready(`document-${index}`, uid)), true);
+    assert.equal(h.bridge.receive(ready(`document-${index}`)), true);
   }
-  // The oldest ID was evicted from the 64-entry stale-message guard.
-  assert.equal(h.bridge.receive(ready('document-0', 'mn65')), true);
+  // Repeated documents for the same URL stay in one history; once the cap is
+  // crossed, the oldest ID is evicted while the set remains bounded.
+  assert.equal(h.bridge.receive(ready('document-0')), true);
 });
 
 test('failed hydration never sends restore(null), even for a bookmark or duplicate ready', async () => {
@@ -157,6 +156,15 @@ test('a hidden reader can flush reading progress but cannot start native audio',
   h.state.active = true;
   assert.equal(h.bridge.receive(audio), true);
   assert.equal(h.state.audioStarts, 1);
+});
+
+test('activate reopens a suspended reader session for hydration', () => {
+  const h = harness();
+  h.bridge.suspend();
+  assert.equal(h.bridge.receive(ready()), false);
+  h.bridge.activate();
+  assert.equal(h.bridge.receive(ready()), true);
+  assert.equal(h.sent[0]?.type, 'restore');
 });
 
 test('capture resolves after saving its matching ACK and never persists an unsolicited or repeated ACK', async () => {

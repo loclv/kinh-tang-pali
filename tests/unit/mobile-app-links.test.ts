@@ -30,3 +30,13 @@ test('other hosts, schemes, collections, and malformed IDs are ignored', () => {
     'https://example.org/kinh-tang-pali/sutta/mn/mn1/',
   ]) assert.equal(resolveReadingAppLink(value, siteUrl, 'kinhtangpali-preview'), null, value);
 });
+
+test('custom links with credentials, ports, queries, or fragments are ignored', () => {
+  for (const value of [
+    'kinhtangpali-preview://user@sutta/mn/mn1',
+    'kinhtangpali-preview://user:pass@sutta/mn/mn1',
+    'kinhtangpali-preview://sutta:123/mn/mn1',
+    'kinhtangpali-preview://sutta/mn/mn1?source=share',
+    'kinhtangpali-preview://sutta/mn/mn1#mn1:2.1',
+  ]) assert.equal(resolveReadingAppLink(value, siteUrl, 'kinhtangpali-preview'), null, value);
+});

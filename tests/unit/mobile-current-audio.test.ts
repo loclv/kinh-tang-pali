@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { audioCollectionFor, cachedAudioPlaylist, currentAudioPlaylist, currentAudioTrack } from '../../apps/mobile/src/current-audio';
+import type { OfflineAudioTrack } from '../../apps/mobile/src/offline-database-core';
 import { trackKey } from '../../src/lib/native/protocol';
 import { siteUrl, track } from '../helpers/mobile';
 
@@ -79,6 +80,28 @@ test('cached audio queues reject a mismatched UID, version, or missing current r
   assert.throws(() => cachedAudioPlaylist(saved, live, rows.filter(item => item.uid !== saved.uid), siteUrl), /không khớp/);
 });
 
+test('cached audio neighbors stop at the first sutta without the selected version', () => {
+  const first = track('mn1');
+  const current = track('mn2');
+  const next = track('mn3');
+  const last = track('mn4');
+  const childrenVersion = (source: ReturnType<typeof track>) => ({ ...source.version,
+    id: 'children' as const, label: 'Trẻ em', kind: 'explanation' as const,
+    url: `https://audio.example.org/${source.uid}-children.mp3`,
+  });
+  const selected = childrenVersion(current);
+  const rows = [
+    playlistItem(first, 1),
+    playlistItemWithChildren(current, 2),
+    playlistItemWithChildren(next, 3),
+    playlistItem(last, 4),
+  ] as unknown as OfflineAudioTrack[];
+  const saved = { ...current, version: selected };
+  const resolved = cachedAudioPlaylist(saved, saved, rows, siteUrl);
+  assert.deepEqual(resolved.previous, []);
+  assert.deepEqual(resolved.next.map(item => item.uid), ['mn3']);
+});
+
 test('playlist navigation stops at the first neighboring track without the selected version', async () => {
   const base = track('mn2');
   const selected = { ...base.version, id: 'children' as const, label: 'Trẻ em', kind: 'explanation' as const,
@@ -96,6 +119,60 @@ test('playlist navigation stops at the first neighboring track without the selec
   const resolved = await currentAudioPlaylist(saved, siteUrl, fetchJson(rows));
   assert.deepEqual(resolved.previous.map(item => item.uid), ['mn1']);
   assert.deepEqual(resolved.next, []);
+});
+
+test('playlist navigation also stops before a previous track without the selected version', async () => {
+  const base = track('mn2');
+  const selected = { ...base.version, id: 'children' as const, label: 'Trẻ em', kind: 'explanation' as const,
+    url: 'https://audio.example.org/mn2-children.mp3' };
+  const before = track('mn1');
+  const after = track('mn3');
+  const rows = [playlistItem(before, 1), playlistItemWithChildren(base, 2), playlistItemWithChildren(after, 3)];
+  const resolved = await currentAudioPlaylist({ ...base, version: selected }, siteUrl, fetchJson(rows));
+  assert.deepEqual(resolved.previous, []);
+  assert.deepEqual(resolved.next.map(item => item.uid), ['mn3']);
+});
+
+test('current playlist rejects unavailable, malformed, missing and removed current entries', async () => {
+  const saved = track('mn2');
+  const row = playlistItem(saved, 1);
+  await assert.rejects(currentAudioPlaylist(saved, siteUrl, fetchJson([row], 503)), /chưa có trên website/);
+  await assert.rejects(currentAudioPlaylist(saved, siteUrl, fetchJson({})), /Playlist count differs/);
+  await assert.rejects(currentAudioPlaylist(track('mn9'), siteUrl, fetchJson([row])), /không còn trong danh sách/);
+
+  const removed = { ...saved, version: { ...saved.version,
+    id: 'children' as const, label: 'Trẻ em', kind: 'explanation' as const,
+    url: 'https://audio.example.org/mn2-children.mp3',
+  } };
+  await assert.rejects(currentAudioPlaylist(removed, siteUrl, fetchJson([row])), /không còn được phát hành/);
+});
+
+test('current playlist cancellation after reading its response body fails closed', async () => {
+  const controller = new AbortController();
+  const rows = [playlistItem(track('mn2'), 1)];
+  const fetcher: typeof fetch = async () => ({
+    ok: true,
+    json: async () => { controller.abort(); return rows; },
+  } as Response);
+  await assert.rejects(currentAudioPlaylist(track('mn2'), siteUrl, fetcher, controller.signal), { name: 'AbortError' });
+});
+
+test('current playlist rechecks cancellation after fetch and before parsing', async () => {
+  const rows = [playlistItem(track('mn2'), 1)];
+  const signalAbortingOnRead = (abortAt: number) => {
+    let reads = 0;
+    return {
+      get aborted() { return ++reads >= abortAt; },
+      addEventListener() {},
+      removeEventListener() {},
+    } as unknown as AbortSignal;
+  };
+  await assert.rejects(currentAudioPlaylist(track('mn2'), siteUrl, fetchJson(rows), signalAbortingOnRead(2)), {
+    name: 'AbortError',
+  });
+  await assert.rejects(currentAudioPlaylist(track('mn2'), siteUrl, fetchJson(rows), signalAbortingOnRead(3)), {
+    name: 'AbortError',
+  });
 });
 
 test('a malformed playlist fails closed and a foreign page makes no request', async () => {

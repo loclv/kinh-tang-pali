@@ -22,11 +22,15 @@ class FakePlayer implements PlayerPort {
   throwPause = false;
   throwRate = false;
   throwLockScreen = false;
+  throwSeek = false;
+  throwStatus = false;
+  throwDispose = false;
   finishSeek: (() => void) | null = null;
   emit(patch: Partial<PlayerEvent>) { this.state = { ...this.state, ...patch }; this.callback?.(this.state); }
   play() { if (this.throwPlay) throw new Error('Native play failed'); this.playCalls++; this.emit({ playing: true }); }
   pause() { if (this.throwPause) throw new Error('Native pause failed'); this.emit({ playing: false }); }
   seekTo(seconds: number) {
+    if (this.throwSeek) throw new Error('Native seek failed');
     this.seekCalls.push(seconds);
     if (this.deferSeek) return new Promise<void>(resolve => {
       this.finishSeek = () => { this.state.currentTime = seconds; resolve(); };
@@ -40,8 +44,8 @@ class FakePlayer implements PlayerPort {
     this.callback = callback; this.lateCallback = callback;
     return () => { this.callback = null; };
   }
-  getStatus() { return this.state; }
-  dispose() { this.disposed = true; }
+  getStatus() { if (this.throwStatus) throw new Error('Native status failed'); return this.state; }
+  dispose() { if (this.throwDispose) throw new Error('Native dispose failed'); this.disposed = true; }
 }
 function harness(nativeMultipart = false, now: () => number = Date.now, storeOverride?: ProgressStore) {
   const backend = new MemoryBackend();
@@ -65,6 +69,23 @@ class ThrowingReadStore extends ProgressStore {
   }
 }
 
+test('idle playback commands and invalid rates are harmless', t => {
+  const idle = new PlaybackController(null, { prepare: async () => {}, createPlayer: () => new FakePlayer() });
+  t.after(idle.dispose);
+  assert.equal(idle.getSnapshot().status.autoNext, true);
+  idle.pause();
+  idle.toggle();
+  idle.seek(Number.NaN);
+  idle.setRate(Number.NaN);
+  idle.setRate(0.49);
+  idle.setRate(2.01);
+  idle.stopAfterCurrent();
+  assert.equal(idle.nextTrack(), false);
+  assert.equal(idle.previousTrack(), false);
+  assert.equal(idle.getSnapshot().track, null);
+  assert.equal(idle.getSnapshot().status.rate, 1);
+});
+
 test('native playlist clocks normalize nonfinite times and error shapes', () => {
   const parts: AudioPart[] = [
     { url: 'https://audio.example.org/part-1.mp3', duration_seconds: 10 },
@@ -79,6 +100,11 @@ test('native playlist clocks normalize nonfinite times and error shapes', () => 
   assert.equal(playlistEvent(parts, { ...sample, error: { code: 502 } }).error, null);
   assert.equal(playlistEvent(parts, { ...sample, error: 502 }).error, null);
   assert.equal(playlistEvent(parts, { ...sample, currentIndex: 9, currentTime: 1 }).currentTime, 11);
+  assert.deepEqual(playlistEvent(parts, { ...sample, currentIndex: 1, currentTime: 3, playing: true,
+    isBuffering: true, didJustFinish: true }), {
+    currentTime: 30, duration: 30, isLoaded: true, playing: false, isBuffering: false, didJustFinish: true, error: null,
+  });
+  assert.equal(playlistEvent([], { ...sample, currentIndex: 0, currentTime: 1 }).currentTime, 0);
 });
 
 test('invalid playback inputs and unreadable saved progress fail closed', t => {
@@ -127,6 +153,95 @@ test('playback subscribers can be removed and native cleanup errors do not leak 
   controller.stop();
   assert.equal(players[0].disposed, true);
   assert.equal(controller.getSnapshot().track, null);
+});
+
+test('status reads and native cleanup failures preserve saved progress and release the session', async t => {
+  const { controller, players, store } = harness(); t.after(controller.dispose);
+  const item = track(); controller.playTrack(item); await load(players[0]);
+  players[0].emit({ currentTime: 35, playing: true });
+  controller.flush();
+  const savedPosition = store.getListening(item)?.position;
+  players[0].state.currentTime = 50;
+  players[0].throwStatus = true;
+  controller.flush();
+  assert.equal(store.getListening(item)?.position, savedPosition);
+  players[0].throwStatus = false;
+  players[0].throwPause = true;
+  players[0].throwDispose = true;
+  assert.doesNotThrow(() => controller.stop());
+  assert.equal(controller.getSnapshot().track, null);
+});
+
+test('explicit pause and resume errors become visible and release the native player', async t => {
+  const paused = harness(); t.after(paused.controller.dispose);
+  paused.controller.playTrack(track()); await load(paused.players[0]);
+  paused.players[0].throwPause = true;
+  paused.controller.pause();
+  assert.match(paused.controller.getSnapshot().status.error ?? '', /Không phát được audio/);
+  assert.equal(paused.players[0].disposed, true);
+
+  const resumed = harness(); t.after(resumed.controller.dispose);
+  resumed.controller.playTrack(track()); await load(resumed.players[0]);
+  resumed.controller.pause();
+  resumed.players[0].throwLockScreen = true;
+  resumed.controller.toggle();
+  assert.match(resumed.controller.getSnapshot().status.error ?? '', /Không phát được audio/);
+  assert.equal(resumed.players[0].disposed, true);
+});
+
+test('invalid seek with an open track and missing manual queue neighbors are no-ops', async t => {
+  const { controller, players } = harness(); t.after(controller.dispose);
+  controller.playTrack(track()); await load(players[0]);
+  controller.seek(Number.NaN);
+  assert.equal(players.length, 1);
+  assert.equal(controller.nextTrack(), false);
+  assert.equal(controller.previousTrack(), false);
+  assert.equal(controller.getSnapshot().track?.uid, 'mn1');
+});
+
+test('a native player creation failure is visible and does not leave a half-loaded session', t => {
+  const controller = new PlaybackController(new ProgressStore(new MemoryBackend()), {
+    prepare: async () => {},
+    createPlayer: () => { throw new Error('Native player unavailable'); },
+  });
+  t.after(controller.dispose);
+  controller.playTrack(track());
+  assert.equal(controller.getSnapshot().status.loading, false);
+  assert.match(controller.getSnapshot().status.error ?? '', /Không phát được audio/);
+});
+
+test('a failed initial seek is surfaced and its native player is released', async t => {
+  const { controller, players } = harness(); t.after(controller.dispose);
+  controller.playTrack(track());
+  players[0].throwSeek = true;
+  await load(players[0]);
+  await setImmediate();
+  assert.match(controller.getSnapshot().status.error ?? '', /Không phát được audio/);
+  assert.equal(players[0].disposed, true);
+});
+
+test('duplicate loaded events while a seek is restoring do not start a second restore', async t => {
+  const { controller, players } = harness(); t.after(controller.dispose);
+  controller.playTrack(track());
+  players[0].deferSeek = true;
+  players[0].emit({ isLoaded: true });
+  await setImmediate();
+  players[0].emit({ isLoaded: true });
+  assert.deepEqual(players[0].seekCalls, [10]);
+  players[0].finishSeek!();
+  await setImmediate();
+  assert.equal(players[0].playCalls, 1);
+});
+
+test('nonfinite native progress samples never replace the last valid position', async t => {
+  const { controller, players, store } = harness(); t.after(controller.dispose);
+  const item = track(); controller.playTrack(item); await load(players[0]);
+  players[0].emit({ currentTime: 35, playing: true });
+  controller.flush();
+  const saved = store.getListening(item)?.position;
+  players[0].emit({ currentTime: Number.POSITIVE_INFINITY, playing: true });
+  controller.flush();
+  assert.equal(store.getListening(item)?.position, saved);
 });
 
 test('replaying the current ready track updates its queue without recreating its player', async t => {
@@ -368,6 +483,45 @@ test('auto-next retains the ended native player until the next queued player sta
   await load(players[1]);
   assert.equal(players[1].playCalls, 1);
   assert.equal(players[0].disposed, true, 'release the prior player after the next one is running');
+});
+
+test('background handoff clears an old native load timeout before retaining the player', async t => {
+  const { controller, players } = harness(); t.after(controller.dispose);
+  controller.playTrack(track('mn1'), undefined, [track('mn2')]); await load(players[0]);
+  const oldSession = (controller as unknown as { session: { timeout: ReturnType<typeof setTimeout> | null } }).session;
+  oldSession.timeout = setTimeout(() => {}, 30_000);
+  players[0].emit({ currentTime: 120, playing: false, didJustFinish: true });
+  assert.equal(controller.getSnapshot().track?.uid, 'mn2');
+  assert.equal(oldSession.timeout, null);
+  assert.equal(players[0].disposed, false);
+  await load(players[1]);
+});
+
+test('a restored listening queue supplies previous-track history', async t => {
+  const { controller, players } = harness(); t.after(controller.dispose);
+  controller.playTrack(track('mn3'), undefined, [track('mn4')], [track('mn1'), track('mn2')]);
+  await load(players[0]);
+  assert.equal(controller.getSnapshot().status.previousAvailable, true);
+  assert.equal(controller.previousTrack(), true);
+  await load(players[1]);
+  assert.equal(controller.getSnapshot().track?.uid, 'mn2');
+});
+
+test('listening history keeps the latest one hundred queued tracks', async t => {
+  const { controller, players } = harness(); t.after(controller.dispose);
+  const queue = Array.from({ length: 101 }, (_, index) => track(`mn${index + 2}`));
+  controller.playTrack(track('mn1'), undefined, queue); await load(players[0]);
+  for (let index = 0; index < queue.length; index++) {
+    assert.equal(controller.nextTrack(), true);
+    await load(players[index + 1]);
+  }
+  assert.equal(controller.getSnapshot().track?.uid, 'mn102');
+  for (let index = 0; index < 100; index++) {
+    assert.equal(controller.previousTrack(), true);
+    await load(players[queue.length + index + 1]);
+  }
+  assert.equal(controller.getSnapshot().track?.uid, 'mn2');
+  assert.equal(controller.previousTrack(), false, 'the oldest item is evicted when history exceeds 100');
 });
 
 test('a failed auto-next load releases both the new and retained native players', async t => {
