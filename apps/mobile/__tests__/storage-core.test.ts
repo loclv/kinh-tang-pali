@@ -91,9 +91,98 @@ test('backup roundtrip keeps all records beyond recent-history display limits', 
   expect(source.listReadings()).toHaveLength(100);
   const destination = new ProgressStore(new MemoryBackend());
   const counts = destination.importSnapshot(JSON.parse(JSON.stringify(source.exportSnapshot())), siteUrl);
-  expect(counts).toEqual({ readings: 110, listenings: 1, bookmarks: 1 });
+  expect(counts).toEqual({ readings: 110, listenings: 1, bookmarks: 1, notes: 0 });
   expect(destination.getReading(reading('mn110').pageUrl)?.segmentId).toBe('mn110:1.2');
   expect(destination.getListening(track())?.rate).toBe(1.5);
+});
+
+test('per-sutta notes persist, normalize their URL, and round-trip in version-2 backups', () => {
+  const backend = new MemoryBackend();
+  const source = new ProgressStore(backend, () => 200);
+  const page = reading();
+  const note = source.saveNote({ pageUrl: `${page.pageUrl}?source=app#mn1:1.2`, title: page.title, uid: page.uid!, body: '  Reflect on generosity.  ' });
+  expect(note).toEqual({ pageUrl: page.pageUrl, title: page.title, uid: page.uid, body: 'Reflect on generosity.', updatedAt: 200 });
+  expect(source.getNote(`${page.pageUrl}?tab=notes`)).toEqual(note);
+  expect(source.listNotes()).toEqual([note]);
+
+  const snapshot = source.exportSnapshot();
+  expect(snapshot.version).toBe(2);
+  expect(snapshot.notes).toEqual([note]);
+  const destination = new ProgressStore(new MemoryBackend());
+  expect(destination.importSnapshot(snapshot, siteUrl)).toEqual({ readings: 0, listenings: 0, bookmarks: 0, notes: 1 });
+  expect(destination.getNote(page.pageUrl)).toEqual(note);
+
+  const legacy = { ...snapshot, version: 1 };
+  delete legacy.notes;
+  expect(destination.importSnapshot(legacy, siteUrl)).toEqual({ readings: 0, listenings: 0, bookmarks: 0, notes: 0 });
+  expect(source.deleteNote(page.pageUrl)).toBe(true);
+  expect(source.deleteNote(page.pageUrl)).toBe(false);
+  expect(source.getNote(page.pageUrl)).toBeNull();
+});
+
+test('note backups validate their text and site before merging and retain newer local notes', () => {
+  const local = new ProgressStore(new MemoryBackend(), () => 300);
+  const remote = new ProgressStore(new MemoryBackend(), () => 200);
+  const page = reading();
+  local.saveNote({ pageUrl: page.pageUrl, title: page.title, uid: page.uid!, body: 'Newer local note.' });
+  remote.saveNote({ pageUrl: page.pageUrl, title: page.title, uid: page.uid!, body: 'Older backed-up note.' });
+  expect(local.importSnapshot(remote.exportSnapshot(), siteUrl)).toEqual({ readings: 0, listenings: 0, bookmarks: 0, notes: 0 });
+  expect(local.getNote(page.pageUrl)?.body).toBe('Newer local note.');
+
+  const malformed = remote.exportSnapshot();
+  malformed.notes![0].body = '   ';
+  const empty = new ProgressStore(new MemoryBackend());
+  expect(() => empty.importSnapshot(malformed, siteUrl)).toThrow(ProgressStorageError);
+  expect(() => empty.importSnapshot(remote.exportSnapshot(), 'https://example.org/')).toThrow(ProgressStorageError);
+  expect(() => empty.saveNote({ pageUrl: page.pageUrl, title: page.title, uid: 'mn2', body: 'Wrong UID.' })).toThrow(ProgressStorageError);
+  expect(() => empty.saveNote({ pageUrl: page.pageUrl, title: page.title, uid: page.uid!, body: ' '.repeat(4_001) })).toThrow(ProgressStorageError);
+  expect(empty.listNotes()).toHaveLength(0);
+  const corruptBackend = new MemoryBackend();
+  corruptBackend.put('note', page.pageUrl, '{broken', 1);
+  const corruptStore = new ProgressStore(corruptBackend);
+  expect(() => corruptStore.getNote(page.pageUrl)).toThrow(ProgressStorageError);
+  expect(() => corruptStore.saveNote({ pageUrl: page.pageUrl, title: page.title, uid: page.uid!, body: 'Replacement.' })).toThrow(ProgressStorageError);
+  expect(corruptBackend.get('note', page.pageUrl)).toBe('{broken');
+});
+
+test('offline sutta notes persist and version-2 backups import them without breaking version-1 backups', () => {
+  const source = new ProgressStore(new MemoryBackend(), () => 200);
+  const page = reading();
+  const note = source.saveNote({ pageUrl: `${page.pageUrl}?app=1#mn1:1.2`, title: page.title, uid: page.uid!, body: '  Reflect on generosity.  ' });
+  expect(note).toEqual({ pageUrl: page.pageUrl, title: page.title, uid: page.uid, body: 'Reflect on generosity.', updatedAt: 200 });
+  expect(source.getNote(page.pageUrl)).toEqual(note);
+  expect(source.listNotes()).toEqual([note]);
+
+  const snapshot = source.exportSnapshot();
+  expect(snapshot.version).toBe(2);
+  expect(snapshot.notes).toEqual([note]);
+  const destination = new ProgressStore(new MemoryBackend());
+  expect(destination.importSnapshot(snapshot, siteUrl)).toEqual({ readings: 0, listenings: 0, bookmarks: 0, notes: 1 });
+  expect(destination.getNote(page.pageUrl)).toEqual(note);
+
+  const legacy = { ...snapshot, version: 1 };
+  delete legacy.notes;
+  expect(destination.importSnapshot(legacy, siteUrl)).toEqual({ readings: 0, listenings: 0, bookmarks: 0, notes: 0 });
+  expect(source.deleteNote(page.pageUrl)).toBe(true);
+  expect(source.deleteNote(page.pageUrl)).toBe(false);
+});
+
+test('note backup rejects malformed and foreign-site notes and does not replace newer local notes', () => {
+  const page = reading();
+  const local = new ProgressStore(new MemoryBackend(), () => 300);
+  const remote = new ProgressStore(new MemoryBackend(), () => 200);
+  local.saveNote({ pageUrl: page.pageUrl, title: page.title, uid: page.uid!, body: 'New local note.' });
+  remote.saveNote({ pageUrl: page.pageUrl, title: page.title, uid: page.uid!, body: 'Older note.' });
+  expect(local.importSnapshot(remote.exportSnapshot(), siteUrl)).toEqual({ readings: 0, listenings: 0, bookmarks: 0, notes: 0 });
+  expect(local.getNote(page.pageUrl)?.body).toBe('New local note.');
+
+  const invalid = remote.exportSnapshot();
+  invalid.notes![0].body = '   ';
+  const empty = new ProgressStore(new MemoryBackend());
+  expect(() => empty.importSnapshot(invalid, siteUrl)).toThrow(ProgressStorageError);
+  expect(() => empty.importSnapshot(remote.exportSnapshot(), 'https://example.org/')).toThrow(ProgressStorageError);
+  expect(() => empty.saveNote({ pageUrl: page.pageUrl, title: page.title, uid: page.uid!, body: ' '.repeat(4_001) })).toThrow(ProgressStorageError);
+  expect(empty.listNotes()).toHaveLength(0);
 });
 
 test('backup merge keeps newer local state, imports newer remote state, and remains idempotent', () => {
@@ -102,9 +191,9 @@ test('backup merge keeps newer local state, imports newer remote state, and rema
   local.saveReading({ ...reading(), scrollRatio: 0.8 });
   remote.saveReading(reading());
   remote.saveReading(reading('mn2'));
-  expect(local.importSnapshot(remote.exportSnapshot(), siteUrl)).toEqual({ readings: 1, listenings: 0, bookmarks: 0 });
+  expect(local.importSnapshot(remote.exportSnapshot(), siteUrl)).toEqual({ readings: 1, listenings: 0, bookmarks: 0, notes: 0 });
   expect(local.getReading(reading().pageUrl)?.scrollRatio).toBe(0.8);
-  expect(local.importSnapshot(remote.exportSnapshot(), siteUrl)).toEqual({ readings: 0, listenings: 0, bookmarks: 0 });
+  expect(local.importSnapshot(remote.exportSnapshot(), siteUrl)).toEqual({ readings: 0, listenings: 0, bookmarks: 0, notes: 0 });
 });
 
 test('malformed, future-schema, and foreign-site backups fail before writes', () => {
@@ -116,7 +205,7 @@ test('malformed, future-schema, and foreign-site backups fail before writes', ()
   malformed.readings[1].scrollRatio = 2;
   expect(() => store.importSnapshot(malformed, siteUrl)).toThrow(ProgressStorageError);
   expect(store.listReadings()).toHaveLength(0);
-  expect(() => store.importSnapshot({ ...remote.exportSnapshot(), version: 2 }, siteUrl)).toThrow(ProgressStorageError);
+  expect(() => store.importSnapshot({ ...remote.exportSnapshot(), version: 3 }, siteUrl)).toThrow(ProgressStorageError);
   expect(() => store.importSnapshot(remote.exportSnapshot(), 'https://example.org/')).toThrow(ProgressStorageError);
   expect(store.listReadings()).toHaveLength(0);
 });
@@ -125,11 +214,13 @@ test('failed writes roll back the whole snapshot merge', () => {
   const remote = new ProgressStore(new MemoryBackend(), () => 100);
   remote.saveReading(reading());
   remote.saveReading(reading('mn2'));
+  remote.saveNote({ pageUrl: reading('mn3').pageUrl, title: reading('mn3').title, uid: 'mn3', body: 'Atomic note.' });
   const backend = new MemoryBackend();
-  backend.failKey = reading('mn2').pageUrl;
+  backend.failKey = reading('mn3').pageUrl;
   const local = new ProgressStore(backend);
   expect(() => local.importSnapshot(remote.exportSnapshot(), siteUrl)).toThrow('Disk full');
   expect(local.listReadings()).toHaveLength(0);
+  expect(local.listNotes()).toHaveLength(0);
 });
 
 test('corrupt preference JSON is explicit for auto-next and safely defaults language', () => {

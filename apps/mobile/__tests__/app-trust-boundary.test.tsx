@@ -11,7 +11,8 @@ const mockTrack = {
 };
 const mockStore = {
   getAppLanguage: jest.fn(() => 'en'), setAppLanguage: jest.fn(),
-  listReadings: jest.fn(() => []), listListenings: jest.fn(() => []), getBookmarks: jest.fn(() => []),
+  listReadings: jest.fn(() => []), listListenings: jest.fn(() => []), getBookmarks: jest.fn(() => []), listNotes: jest.fn(() => []),
+  getNote: jest.fn(() => null), saveNote: jest.fn(), deleteNote: jest.fn(),
   getReading: jest.fn(() => null), toggleBookmark: jest.fn(), saveReading: jest.fn(),
   getAutoNext: jest.fn(() => true), setAutoNext: jest.fn(), exportSnapshot: jest.fn(() => ({})), importSnapshot: jest.fn(),
 };

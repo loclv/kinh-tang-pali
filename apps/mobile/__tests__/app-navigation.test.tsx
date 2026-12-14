@@ -19,13 +19,17 @@ const mockStore: Record<string, jest.Mock> = {
   listReadings: jest.fn(() => []),
   listListenings: jest.fn(() => []),
   getBookmarks: jest.fn(() => []),
+  listNotes: jest.fn(() => []),
+  getNote: jest.fn(() => null),
+  saveNote: jest.fn(),
+  deleteNote: jest.fn(),
   getReading: jest.fn(() => null),
   toggleBookmark: jest.fn(),
   saveReading: jest.fn(),
   getAutoNext: jest.fn(() => true),
   setAutoNext: jest.fn(),
   exportSnapshot: jest.fn(() => ({})),
-  importSnapshot: jest.fn(() => ({ imported: 0 })),
+  importSnapshot: jest.fn(() => ({ readings: 0, listenings: 0, bookmarks: 0, notes: 0 })),
 };
 
 const mockPlayback = {
@@ -67,6 +71,10 @@ beforeEach(() => {
   mockStore.listReadings.mockReturnValue([]);
   mockStore.listListenings.mockReturnValue([]);
   mockStore.getBookmarks.mockReturnValue([]);
+  mockStore.listNotes.mockReturnValue([]);
+  mockStore.getNote.mockReturnValue(null);
+  mockStore.saveNote.mockReset();
+  mockStore.deleteNote.mockReset();
   mockStore.getReading.mockReturnValue(null);
   mockStore.saveReading.mockReset();
   mockStore.saveReading.mockImplementation((position: Record<string, unknown>) => ({ ...position, updatedAt: 1_800_000_000_000 }));
@@ -122,6 +130,150 @@ test('changing the app language to English changes library titles and opens Engl
   await view.unmount();
 });
 
+
+test('offline sutta notes save locally, appear under Saved, and reopen with their text', async () => {
+  const pageUrl = 'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/';
+  const body = 'Notice how the mind adds a story to what is seen.';
+  let savedNote: Record<string, unknown> | null = null;
+  mockStore.getNote.mockImplementation(() => savedNote);
+  mockStore.listNotes.mockImplementation(() => savedNote ? [savedNote] : []);
+  mockStore.saveNote.mockImplementation((input: Record<string, unknown>) => {
+    savedNote = { ...input, updatedAt: 1_800_000_000_000 };
+    return savedNote;
+  });
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'notes.add') }));
+  await fireEvent.changeText(view.getByLabelText(translate('en', 'notes.placeholder')), body);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'notes.save') }));
+  expect(mockStore.saveNote).toHaveBeenCalledWith({
+    pageUrl, title: 'The Root of All Things', uid: 'mn1', body,
+  });
+  expect(view.getByRole('button', { name: translate('en', 'notes.edit') })).toBeTruthy();
+
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.back') }));
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.saved') }));
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'saved.notes') }));
+  expect(await view.findByText(body)).toBeTruthy();
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'notes.open', { title: 'The Root of All Things' }) }));
+  await fireEvent.press(await view.findByRole('button', { name: translate('en', 'notes.edit') }));
+  expect(view.getByLabelText(translate('en', 'notes.placeholder')).props.value).toBe(body);
+  await view.unmount();
+});
+
+
+test('note read and save errors stay visible without losing the draft', async () => {
+  mockStore.getNote.mockImplementation(() => { throw new Error('Corrupt local note'); });
+  mockStore.saveNote.mockImplementation(() => { throw new Error('Storage unavailable'); });
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'notes.add') }));
+  expect(await view.findByText(translate('en', 'notes.loadFailed'))).toBeTruthy();
+  expect(view.getByRole('button', { name: translate('en', 'notes.save') }).props.accessibilityState.disabled).toBe(true);
+
+  const draft = 'A draft to keep if local storage fails.';
+  await fireEvent.changeText(view.getByLabelText(translate('en', 'notes.placeholder')), draft);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'notes.save') }));
+  expect(await view.findByText(translate('en', 'notes.saveFailed'))).toBeTruthy();
+  expect(view.getByLabelText(translate('en', 'notes.placeholder')).props.value).toBe(draft);
+  await view.unmount();
+});
+
+test('note deletion is confirmed, and storage errors keep the note editor open', async () => {
+  const pageUrl = 'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/';
+  let savedNote: Record<string, unknown> | null = {
+    pageUrl, title: 'The Root of All Things', uid: 'mn1', body: 'Keep the mind steady.', updatedAt: 1_800_000_000_000,
+  };
+  mockStore.getNote.mockImplementation(() => savedNote);
+  mockStore.listNotes.mockImplementation(() => savedNote ? [savedNote] : []);
+  mockStore.deleteNote.mockImplementation(() => { throw new Error('Storage unavailable'); });
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'notes.edit') }));
+
+  const confirmDelete = async () => {
+    await fireEvent.press(view.getByRole('button', { name: translate('en', 'notes.delete') }));
+    const [title, body, buttons] = alert.mock.calls.at(-1)!;
+    expect(title).toBe(translate('en', 'notes.deleteTitle'));
+    expect(body).toBe(translate('en', 'notes.deleteBody'));
+    expect(buttons?.map(button => button.text)).toEqual([translate('en', 'common.cancel'), translate('en', 'notes.delete')]);
+    await act(async () => { buttons?.[1]?.onPress?.(); });
+  };
+
+  await confirmDelete();
+  expect(await view.findByText(translate('en', 'notes.deleteFailed'))).toBeTruthy();
+  expect(view.getByLabelText(translate('en', 'notes.placeholder')).props.value).toBe('Keep the mind steady.');
+
+  mockStore.deleteNote.mockImplementation(() => { savedNote = null; return true; });
+  await confirmDelete();
+  await waitFor(() => expect(view.getByRole('button', { name: translate('en', 'notes.add') })).toBeTruthy());
+  expect(mockStore.deleteNote).toHaveBeenCalledWith(pageUrl);
+  await view.unmount();
+  alert.mockRestore();
+});
+
+
+test('a corrupt note does not hide saved reading and bookmark records', async () => {
+  const bookmark = {
+    pageUrl: 'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/',
+    title: 'The Root of All Things', uid: 'mn1', updatedAt: 1_800_000_000_000,
+  };
+  mockStore.getBookmarks.mockReturnValue([bookmark]);
+  mockStore.listNotes.mockImplementation(() => { throw new Error('Corrupt note record'); });
+  const view = await render(<App />);
+  expect(await view.findByText(translate('en', 'saved.notesLoadFailed'))).toBeTruthy();
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.saved') }));
+  expect(await view.findByRole('button', { name: /Open The Root of All Things/i })).toBeTruthy();
+  expect(view.queryByText(translate('en', 'saved.noBookmarks'))).toBeNull();
+  await view.unmount();
+});
+
+
+test('offline notes use Vietnamese labels and keep the note private to this device', async () => {
+  mockStore.getAppLanguage.mockReturnValue('vi');
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('vi', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 Kinh Pháp Môn Căn Bản/i }));
+  await fireEvent.press(view.getByRole('button', { name: translate('vi', 'notes.add') }));
+  expect(await view.findByRole('header', { name: translate('vi', 'notes.title', { title: 'Kinh Pháp Môn Căn Bản' }) })).toBeTruthy();
+  expect(view.getByText(translate('vi', 'notes.localOnly'))).toBeTruthy();
+  expect(view.getByRole('button', { name: translate('vi', 'notes.save') })).toBeTruthy();
+  await fireEvent.press(view.getByRole('button', { name: translate('vi', 'common.close') }));
+  expect(alert).not.toHaveBeenCalled();
+  expect(view.queryByLabelText(translate('vi', 'notes.placeholder'))).toBeNull();
+  await view.unmount();
+  alert.mockRestore();
+});
+
+
+test('closing a changed note asks for confirmation and keeps the draft when cancelled', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'notes.add') }));
+  const draft = 'A reflection that is not saved yet.';
+  await fireEvent.changeText(view.getByLabelText(translate('en', 'notes.placeholder')), draft);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'common.close') }));
+
+  const [title, message, buttons] = alert.mock.calls[0]!;
+  expect(title).toBe(translate('en', 'notes.discardTitle'));
+  expect(message).toBe(translate('en', 'notes.discardBody'));
+  expect(buttons?.map(button => button.text)).toEqual([translate('en', 'common.cancel'), translate('en', 'notes.discard')]);
+  expect(view.getByLabelText(translate('en', 'notes.placeholder')).props.value).toBe(draft);
+
+  await act(async () => { buttons?.[0]?.onPress?.(); });
+  expect(view.getByLabelText(translate('en', 'notes.placeholder')).props.value).toBe(draft);
+  await act(async () => { buttons?.[1]?.onPress?.(); });
+  await waitFor(() => expect(view.queryByLabelText(translate('en', 'notes.placeholder'))).toBeNull());
+  await view.unmount();
+  alert.mockRestore();
+});
 
 test('home resumes an English reading with the saved layer and offers a bookmark action', async () => {
   const saved = {

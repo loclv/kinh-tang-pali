@@ -5,10 +5,13 @@ jest.mock('expo-sqlite', () => ({ openDatabaseSync: jest.fn() }));
 
 function database(version: number) {
   const records = new Map<string, { value: string; updatedAt: number }>();
+  let userVersion = version;
   return {
-    execSync: jest.fn(),
+    execSync: jest.fn((sql: string) => {
+      if (sql.includes('PRAGMA user_version = 1')) userVersion = 1;
+    }),
     getFirstSync: jest.fn((sql: string, kind?: string, key?: string) => {
-      if (sql.includes('PRAGMA user_version')) return { user_version: version };
+      if (sql.includes('PRAGMA user_version')) return { user_version: userVersion };
       return records.get(`${kind}:${key}`) ?? null;
     }),
     getAllSync: jest.fn((sql: string, kind: string, limit: number) => {
@@ -38,6 +41,15 @@ test('new local progress database migrates once and persists language and auto-n
   store.setAutoNext(false);
   expect(store.getAppLanguage()).toBe('vi');
   expect(store.getAutoNext()).toBe(false);
+  const note = store.saveNote({ pageUrl: 'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/',
+    title: 'Kinh mn1', uid: 'mn1', body: 'Suy ngẫm về lòng rộng lượng.' });
+  expect(store.getNote(note.pageUrl)).toEqual(note);
+  expect(store.listNotes()).toEqual([note]);
+
+  const reopened = openProgressStore();
+  expect(db.withTransactionSync).toHaveBeenCalledTimes(1);
+  expect(reopened.getNote(note.pageUrl)).toEqual(note);
+  expect(reopened.listNotes()).toEqual([note]);
 });
 
 test('existing schema skips migration and database adapter supports listing and deletion', () => {

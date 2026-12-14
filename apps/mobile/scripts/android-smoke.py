@@ -846,10 +846,47 @@ class Smoke:
             "Decrease text size", "Increase text size", "Listen",
         )
         self.wait_for_selected("17h-english-layer-selected", "English")
+        self.tap(reader, "Add a note")
+        note = self.wait_for(
+            "17h1-note-editor", "Note on The Root of All Things",
+            "Saved on this device and included in backups.",
+            "Write a reflection to revisit later.", "Save note",
+        )
+        self.tap(note, "Write a reflection to revisit later.")
+        self.command("shell", "input", "text", "Mindful%smoments")
+        self.command("shell", "input", "keyevent", "KEYCODE_BACK")
+        note = self.wait_for("17h1-note-draft", "Mindful moments", "Save note")
+        self.tap(note, "Close")
+        confirmation = self.wait_for(
+            "17h1-note-discard-confirmation", "Discard this draft?",
+            "Your unsaved note changes will be lost.", "Cancel", "Discard",
+        )
+        self.tap(confirmation, "Cancel")
+        note = self.wait_for("17h1-note-draft-restored", "Mindful moments", "Save note")
+        self.tap(note, "Save note")
+        reader = self.wait_for("17h2-note-saved", "The Root of All Things", "Edit note")
         self.tap(reader, "Back")
         library = self.wait_for("17i-library-after-reader-en", "Five Nikāyas", "Saved")
         self.tap(library, "Saved")
-        saved = self.wait_for("17j-saved-en", "Saved", "Bookmarks", "Recent")
+        saved = self.wait_for("17j-saved-en", "Saved", "Bookmarks", "Recent", "Notes")
+        self.tap(saved, "Notes")
+        saved = self.wait_for("17j1-notes-list", "Saved", "Notes", "The Root of All Things", "Mindful moments")
+        self.tap(saved, "Open note for The Root of All Things")
+        reader = self.wait_for("17j2-note-reopened", "The Root of All Things", "Edit note")
+        self.tap(reader, "Edit note")
+        note = self.wait_for("17j3-note-edit", "Note on The Root of All Things", "Mindful moments", "Delete note")
+        self.tap(note, "Delete note")
+        confirmation = self.wait_for(
+            "17j4-note-delete-confirmation", "Delete this note?",
+            "This note will be removed from this device.", "Cancel", "Delete note",
+        )
+        self.tap(confirmation, "Delete note")
+        self.wait_for("17j5-note-deleted", "The Root of All Things", "Add a note")
+        reader = self.dump()[0]
+        self.tap(reader, "Back")
+        library = self.wait_for("17j6-library-after-note-test", "Five Nikāyas", "Saved")
+        self.tap(library, "Saved")
+        saved = self.wait_for("17j7-saved-after-note-test", "Saved", "Bookmarks", "Recent", "Notes")
         self.tap(saved, "Home")
         self.wait_for("17k-home-before-en-restart", "Read", "Settings and backup")
         self.launch("17-language-relaunch")

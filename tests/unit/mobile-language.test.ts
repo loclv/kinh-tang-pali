@@ -24,7 +24,7 @@ test('English and Vietnamese UI messages both interpolate dynamic values', () =>
   assert.equal(formatNumber(6137, 'vi'), '6.137');
   assert.equal(translate('en', 'reading.segment', { segment: 0 }), 'Passage 0');
   for (const language of ['en', 'vi'] as const satisfies readonly AppLanguage[]) {
-    assert.ok(!translate(language, 'error.restoreSummary', { readings: 2, listenings: 3, bookmarks: 4 }).includes('{'));
+    assert.ok(!translate(language, 'error.restoreSummary', { readings: 2, listenings: 3, bookmarks: 4, notes: 5 }).includes('{'));
   }
   assert.equal(translate('en', 'daily.open'), "Read today's {uid}: {title}");
 });

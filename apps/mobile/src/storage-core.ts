@@ -10,7 +10,7 @@ import {
 } from '../../../src/lib/native/protocol';
 import type { AppLanguage } from './localization';
 
-export type RecordKind = 'reading' | 'listening' | 'bookmark' | 'preference';
+export type RecordKind = 'reading' | 'listening' | 'bookmark' | 'note' | 'preference';
 
 /** The native adapter commits one record atomically; no asynchronous write queue
  * can race a newer position or be abandoned when the app enters the background. */
@@ -39,13 +39,22 @@ export interface Bookmark {
   position?: ReadingPosition;
   updatedAt: number;
 }
+export interface SuttaNote {
+  pageUrl: string;
+  title: string;
+  uid: string;
+  body: string;
+  updatedAt: number;
+}
 export interface ProgressSnapshot {
   format: 'kinh-tang-pali-progress';
-  version: 1;
+  version: 1 | 2;
   exportedAt: number;
   readings: SavedReading[];
   listenings: SavedListening[];
   bookmarks: Bookmark[];
+  /** Added in version 2. Version 1 imports remain supported without notes. */
+  notes?: SuttaNote[];
 }
 
 export class ProgressStorageError extends Error {
@@ -83,6 +92,18 @@ function isBookmark(value: unknown): value is Bookmark {
     && (item.uid === null || (typeof item.uid === 'string' && /^[a-z][a-z0-9.-]*$/.test(item.uid)))
     && timestamp(item.updatedAt) && (item.position === undefined || (isReadingPosition(item.position)
       && normalizePageUrl(item.position.pageUrl) === normalizePageUrl(item.pageUrl)));
+}
+function isSuttaNote(value: unknown): value is SuttaNote {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as SuttaNote;
+  let pageUrl: URL;
+  try { pageUrl = new URL(item.pageUrl); } catch { return false; }
+  const route = pageUrl.pathname.match(/\/sutta\/(?:dn|mn|sn|an|kn)\/([a-z][a-z0-9.-]*)\/?$/);
+  return ['http:', 'https:'].includes(pageUrl.protocol) && !pageUrl.username && !pageUrl.password
+    && typeof item.title === 'string' && item.title.length > 0 && item.title.length <= 2_000
+    && typeof item.uid === 'string' && /^[a-z][a-z0-9.-]*$/.test(item.uid) && route?.[1] === item.uid
+    && typeof item.body === 'string' && item.body.trim().length > 0 && item.body.length <= 4_000
+    && timestamp(item.updatedAt);
 }
 function parse<T>(value: string, validate: (input: unknown) => input is T): T {
   try {
@@ -200,30 +221,61 @@ export class ProgressStore {
     return this.backend.list('bookmark').map(value => parse(value, isBookmark));
   }
 
+  getNote(pageUrl: string): SuttaNote | null {
+    const value = this.backend.get('note', this.key(pageUrl));
+    return value === null ? null : parse(value, isSuttaNote);
+  }
+
+  saveNote(note: Omit<SuttaNote, 'updatedAt'>): SuttaNote {
+    const pageUrl = this.key(note.pageUrl);
+    // Refuse to overwrite unreadable note data; like reading progress, it must
+    // remain available for recovery instead of being silently replaced.
+    this.getNote(pageUrl);
+    const value = { ...note, pageUrl, body: note.body.trim(), updatedAt: this.now() };
+    if (!isSuttaNote(value)) throw new ProgressStorageError('Ghi chú không hợp lệ.');
+    this.backend.put('note', value.pageUrl, JSON.stringify(value), value.updatedAt);
+    return value;
+  }
+
+  deleteNote(pageUrl: string): boolean {
+    const key = this.key(pageUrl);
+    if (this.backend.get('note', key) === null) return false;
+    this.backend.delete('note', key);
+    return true;
+  }
+
+  listNotes(limit = 100): SuttaNote[] {
+    return this.backend.list('note', limit).map(value => parse(value, isSuttaNote));
+  }
+
   exportSnapshot(): ProgressSnapshot {
     return {
-      format: 'kinh-tang-pali-progress', version: 1, exportedAt: this.now(),
+      format: 'kinh-tang-pali-progress', version: 2, exportedAt: this.now(),
       readings: this.backend.list('reading').map(value => parse(value, isSavedReading)),
       listenings: this.backend.list('listening').map(value => parse(value, isSavedListening)),
       bookmarks: this.getBookmarks(),
+      notes: this.backend.list('note').map(value => parse(value, isSuttaNote)),
     };
   }
 
   /** Validate the complete file first, then merge only newer records in one
    * transaction. A malformed backup or failed write cannot partially import. */
-  importSnapshot(raw: unknown, siteUrl: string): { readings: number; listenings: number; bookmarks: number } {
+  importSnapshot(raw: unknown, siteUrl: string): { readings: number; listenings: number; bookmarks: number; notes: number } {
     const invalid = () => new ProgressStorageError('Bản sao lưu không hợp lệ hoặc thuộc phiên bản ứng dụng khác. Dữ liệu hiện tại được giữ nguyên.');
     if (!raw || typeof raw !== 'object') throw invalid();
     const input = raw as ProgressSnapshot;
-    if (input.format !== 'kinh-tang-pali-progress' || input.version !== 1 || !timestamp(input.exportedAt)
+    const notes = input.version === 2 ? input.notes : [];
+    if (input.format !== 'kinh-tang-pali-progress' || ![1, 2].includes(input.version) || !timestamp(input.exportedAt)
       || !Array.isArray(input.readings) || !Array.isArray(input.listenings) || !Array.isArray(input.bookmarks)
-      || input.readings.length + input.listenings.length + input.bookmarks.length > 100_000
+      || !Array.isArray(notes) || (input.version === 1 && input.notes !== undefined)
+      || input.readings.length + input.listenings.length + input.bookmarks.length + notes.length > 100_000
       || !input.readings.every(item => isSavedReading(item) && isReadingPosition(item, siteUrl))
       || !input.listenings.every(item => isSavedListening(item) && isNativeTrack(item.track, siteUrl))
       || !input.bookmarks.every(item => isBookmark(item) && isTrustedPageUrl(item.pageUrl, siteUrl)
-        && (!item.position || isReadingPosition(item.position, siteUrl)))) throw invalid();
+        && (!item.position || isReadingPosition(item.position, siteUrl)))
+      || !notes.every(item => isSuttaNote(item) && isTrustedPageUrl(item.pageUrl, siteUrl))) throw invalid();
 
-    const counts = { readings: 0, listenings: 0, bookmarks: 0 };
+    const counts = { readings: 0, listenings: 0, bookmarks: 0, notes: 0 };
     this.backend.transaction(() => {
       const merge = <T extends { updatedAt: number }>(
         kind: RecordKind, key: string, item: T, validate: (value: unknown) => value is T,
@@ -243,6 +295,10 @@ export class ProgressStore {
       for (const item of input.bookmarks) {
         const key = this.key(item.pageUrl);
         if (merge('bookmark', key, { ...item, pageUrl: key }, isBookmark)) counts.bookmarks++;
+      }
+      for (const item of notes) {
+        const key = this.key(item.pageUrl);
+        if (merge('note', key, { ...item, pageUrl: key }, isSuttaNote)) counts.notes++;
       }
     });
     return counts;
