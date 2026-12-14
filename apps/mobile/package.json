@@ -14,7 +14,9 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test ../../tests/unit/mobile-*.test.ts",
     "export": "expo export --platform all --output-dir dist",
-    "assets": "node scripts/assets.mjs"
+    "assets": "node scripts/assets.mjs",
+    "test:ui": "jest --config jest.config.cjs --runInBand",
+    "test:ui:coverage": "jest --config jest.config.cjs --runInBand --coverage"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
@@ -39,7 +41,13 @@
     "react-native-webview": "14.0.1"
   },
   "devDependencies": {
+    "@react-native/jest-preset": "0.88.2",
+    "@testing-library/react-native": "14.1.1",
+    "@types/jest": "30.0.0",
     "@types/react": "~19.3.0",
+    "babel-preset-expo": "58.0.30",
+    "jest": "30.5.2",
+    "test-renderer": "1.3.3",
     "tsx": "4.23.13",
     "typescript": "~6.0.3"
   }

@@ -80,6 +80,7 @@
   "devDependencies": {
     "@astrojs/check": "0.9.10",
     "@types/node": "22.20.2",
+    "c8": "12.0.0",
     "pagefind": "1.5.2",
     "playwright": "1.65.1",
     "tsx": "4.23.13",

@@ -638,7 +638,7 @@ class Smoke:
         if self.language == "en":
             recoveries = len(self.report["emulator_recoveries"])
             self.tap(home, self.copy("open_library"))
-            library = self.wait_for("01a-library-english-first", "Five Nikāyas", "The Root of All Things",
+            library = self.wait_for("01a-library-english-first", "Library", "Five Nikāyas", "The Root of All Things",
                                     interrupted_home_tap=recoveries, timeout=60)
             if find_label(library, self.args.package, "Kinh Pháp Môn Căn Bản") is not None:
                 raise SmokeFailure("The English first-launch library showed a Vietnamese sutta title.")
@@ -819,7 +819,7 @@ class Smoke:
             "offline", "Audio · internet required", "Choose a sutta", "Today's reading",
         )
         self.tap(home, "Open library")
-        library = self.wait_for("17e-library-en", "Five Nikāyas", "Search all sutta text", "The Root of All Things")
+        library = self.wait_for("17e-library-en", "Library", "Five Nikāyas", "Search all sutta text", "The Root of All Things")
         if find_label(library, self.args.package, "Kinh Pháp Môn Căn Bản") is not None:
             raise SmokeFailure("The English library showed a Vietnamese sutta title after changing language.")
         self.tap(library, "Middle Discourses")

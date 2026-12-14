@@ -1,0 +1,69 @@
+import { openDatabaseSync } from 'expo-sqlite';
+import { openProgressStore, ProgressStorageError } from '../src/storage';
+
+jest.mock('expo-sqlite', () => ({ openDatabaseSync: jest.fn() }));
+
+function database(version: number) {
+  const records = new Map<string, { value: string; updatedAt: number }>();
+  return {
+    execSync: jest.fn(),
+    getFirstSync: jest.fn((sql: string, kind?: string, key?: string) => {
+      if (sql.includes('PRAGMA user_version')) return { user_version: version };
+      return records.get(`${kind}:${key}`) ?? null;
+    }),
+    getAllSync: jest.fn((sql: string, kind: string, limit: number) => {
+      const values = [...records.entries()].filter(([key]) => key.startsWith(`${kind}:`))
+        .sort((a, b) => b[1].updatedAt - a[1].updatedAt).map(([, value]) => ({ value: value.value }));
+      return limit < 0 ? values : values.slice(0, limit);
+    }),
+    runSync: jest.fn((sql: string, kind: string, key: string, value?: string, updatedAt?: number) => {
+      if (sql.startsWith('DELETE')) records.delete(`${kind}:${key}`);
+      else records.set(`${kind}:${key}`, { value: value!, updatedAt: updatedAt! });
+    }),
+    withTransactionSync: jest.fn((run: () => void) => run()),
+  };
+}
+
+beforeEach(() => (openDatabaseSync as jest.Mock).mockReset());
+
+test('new local progress database migrates once and persists language and auto-next', () => {
+  const db = database(0);
+  (openDatabaseSync as jest.Mock).mockReturnValue(db);
+  const store = openProgressStore();
+  expect(db.execSync).toHaveBeenCalledWith(expect.stringContaining('journal_mode = WAL'));
+  expect(db.withTransactionSync).toHaveBeenCalledTimes(1);
+  expect(db.execSync).toHaveBeenCalledWith(expect.stringContaining('CREATE TABLE IF NOT EXISTS progress'));
+
+  store.setAppLanguage('vi');
+  store.setAutoNext(false);
+  expect(store.getAppLanguage()).toBe('vi');
+  expect(store.getAutoNext()).toBe(false);
+});
+
+test('existing schema skips migration and database adapter supports listing and deletion', () => {
+  const db = database(1);
+  (openDatabaseSync as jest.Mock).mockReturnValue(db);
+  const store = openProgressStore();
+  expect(db.withTransactionSync).not.toHaveBeenCalled();
+  store.setAppLanguage('en');
+  store.setAutoNext(true);
+  expect(store.getAppLanguage()).toBe('en');
+  expect(store.getAutoNext()).toBe(true);
+  expect(store.listReadings()).toEqual([]);
+  const bookmark = { url: 'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/', title: 'MN 1', uid: 'mn1' };
+  expect(store.toggleBookmark(bookmark)).toBe(true);
+  expect(store.getBookmarks()).toHaveLength(1);
+  expect(store.toggleBookmark(bookmark)).toBe(false);
+  expect(store.getBookmarks()).toEqual([]);
+  expect(db.runSync).toHaveBeenCalledWith(expect.stringContaining('DELETE'), 'bookmark', expect.any(String));
+});
+
+test('newer schema and SQLite open failures become visible storage errors', () => {
+  const db = database(2);
+  (openDatabaseSync as jest.Mock).mockReturnValueOnce(db);
+  expect(() => openProgressStore()).toThrow(ProgressStorageError);
+  expect(db.withTransactionSync).not.toHaveBeenCalled();
+
+  (openDatabaseSync as jest.Mock).mockImplementationOnce(() => { throw new Error('disk failure'); });
+  expect(() => openProgressStore()).toThrow(ProgressStorageError);
+});

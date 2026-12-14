@@ -78,6 +78,8 @@ test('audio continuation expires, validates page and version, then consumes once
 
   rememberContinuation(storage, path, 100);
   assert.equal(consumeContinuationVersion(storage, path, 100), 'original');
+  storage.setItem('kinh-tang-pali:audio:continue:v1', JSON.stringify({ pathname: path, at: 100 }));
+  assert.equal(consumeContinuationVersion(storage, path, 101), 'original'); // Legacy marker without a selected version.
   rememberContinuation(storage, path, 100, 'children');
   assert.equal(consumeContinuationVersion(storage, '/sutta/mn/mn2/', 101), null);
   rememberContinuation(storage, path, 100);
@@ -173,6 +175,15 @@ class FakeAudio extends EventTarget {
 }
 
 test('ReadingPlayer loads on demand, seeks across parts, resumes and releases listeners', async () => {
+  const unopenedAudio = new FakeAudio();
+  const unopened = new ReadingPlayer(unopenedAudio as unknown as HTMLAudioElement, media(), () => {});
+  let unopenedEnded = 0;
+  unopenedAudio.addEventListener('ended', () => unopenedEnded++);
+  unopenedAudio.dispatchEvent(new Event('ended'));
+  assert.equal(unopened.partNumber, 1);
+  assert.equal(unopenedEnded, 1);
+  unopened.destroy();
+
   const audio = new FakeAudio();
   const errors: unknown[] = [];
   const track = media();
@@ -186,6 +197,8 @@ test('ReadingPlayer loads on demand, seeks across parts, resumes and releases li
   player.seek(2);
   assert.equal(player.currentTime, 2);
   player.load();
+  player.load();
+  assert.equal(audio.loads, 1);
   assert.equal(audio.src, partList[0].url);
   audio.dispatchEvent(new Event('loadedmetadata'));
   assert.equal(audio.currentTime, 2);
@@ -211,6 +224,7 @@ test('ReadingPlayer loads on demand, seeks across parts, resumes and releases li
   player.seek(15);
   assert.equal(audio.currentTime, 5);
   assert.equal(player.currentTime, 15);
+  audio.dispatchEvent(new Event('loadedmetadata'));
   audio.duration = Number.NaN;
   assert.equal(player.duration, 30);
   audio.ended = true;
@@ -225,22 +239,37 @@ test('ReadingPlayer loads on demand, seeks across parts, resumes and releases li
   const pendingAudio = new FakeAudio();
   const pending = new ReadingPlayer(pendingAudio as unknown as HTMLAudioElement, track, () => {});
   pending.seek(12);
+  pending.seek(14); // A second seek before load updates the pending offset in the selected part.
   assert.equal(pending.partNumber, 2);
-  assert.equal(pending.currentTime, 12);
+  assert.equal(pending.currentTime, 14);
   pending.load();
   assert.equal(pendingAudio.src, partList[1].url);
   pendingAudio.dispatchEvent(new Event('loadedmetadata'));
-  assert.equal(pendingAudio.currentTime, 2);
-  assert.equal(pending.currentTime, 12);
+  assert.equal(pendingAudio.currentTime, 4);
+  assert.equal(pending.currentTime, 14);
   pending.destroy();
+
+  const pausedAudio = new FakeAudio();
+  const pausedPlayer = new ReadingPlayer(pausedAudio as unknown as HTMLAudioElement, track, () => {});
+  pausedPlayer.load();
+  pausedPlayer.seek(12); // Switch parts while paused; do not resume automatically.
+  assert.equal(pausedAudio.src, partList[1].url);
+  assert.equal(pausedAudio.plays, 0);
+  pausedAudio.dispatchEvent(new Event('loadedmetadata'));
+  assert.equal(pausedPlayer.currentTime, 12);
+  pausedPlayer.destroy();
 
   const errorCountBeforeSingle = errors.length;
   const singleAudio = new FakeAudio();
   const single = new ReadingPlayer(singleAudio as unknown as HTMLAudioElement, media({ parts: undefined }), error => errors.push(error));
   single.load();
+  single.load();
+  assert.equal(singleAudio.loads, 1);
   singleAudio.duration = 42;
   singleAudio.dispatchEvent(new Event('loadedmetadata'));
   assert.equal(single.duration, 42);
+  singleAudio.duration = Number.NaN;
+  assert.equal(single.duration, 30);
   single.seek(Number.NaN);
   assert.equal(single.currentTime, 0);
   single.select(media({ ...media(), url: partList[1].url, parts: undefined }));
@@ -274,22 +303,40 @@ test('audio playlist exposes only complete language versions and normalizes lega
     { versions: [original, english, children] }, { versions: [original, english, children] },
   ], 2), ['original', 'children', 'english-standard']);
   assert.deepEqual(completePlaylistVersions([{ versions: [original, children] }], 1), ['original', 'children']);
+  assert.deepEqual(completePlaylistVersions([{ versions: [original, english] }, { versions: [original, english] }], 0), ['original']);
+  assert.deepEqual(completePlaylistVersions([{ versions: [original, english] }, { versions: [original, english] }], 2.5), ['original']);
 
   const legacy = playerTrack({ versions: undefined as never });
   const parsed = parsePlaylist([{ ...legacy, versions: undefined }], 1);
   assert.equal(parsed[0].versions[0].id, 'original');
+  const legacyMultipart = playerTrack({ parts: partList, url: partList[0].url, duration_seconds: 30, versions: undefined as never });
+  assert.deepEqual(parsePlaylist([{ ...legacyMultipart, versions: undefined }], 1)[0].versions[0].parts, partList);
+  const allVersions = playerTrack({ versions: [original, children, english] });
+  assert.deepEqual(parsePlaylist([allVersions], 1)[0].versions.map(version => version.id), [
+    'original', 'children', 'english-standard',
+  ]);
   assert.throws(() => parsePlaylist(null, 1), /Playlist count differs/);
   assert.throws(() => parsePlaylist([], 0), /Playlist count differs/);
   assert.throws(() => parsePlaylist([legacy], 2), /Playlist count differs/);
   assert.throws(() => parsePlaylist([{ ...legacy, uid: '' }], 1), /Invalid playlist track/);
   assert.throws(() => parsePlaylist([legacy, { ...legacy }], 2), /Invalid playlist track/);
   assert.throws(() => parsePlaylist([{ ...legacy, versions: [] }], 1), /Invalid playlist audio versions/);
+  assert.throws(() => parsePlaylist([{ ...legacy, versions: [null as never] }], 1), /Invalid playlist audio versions/);
   assert.throws(() => parsePlaylist([{ ...legacy, versions: [audioVersion({ label: '' })] }], 1), /Invalid playlist audio versions/);
+  assert.throws(() => parsePlaylist([{ ...legacy, versions: [audioVersion({ label: '   ' })] }], 1), /Invalid playlist audio versions/);
+  assert.throws(() => parsePlaylist([{ ...legacy, versions: [audioVersion({ description: null as never })] }], 1), /Invalid playlist audio versions/);
   assert.throws(() => parsePlaylist([{ ...legacy, versions: [audioVersion({ id: 'children', kind: 'sutta' })] }], 1), /Invalid playlist audio versions/);
+  assert.throws(() => parsePlaylist([{ ...legacy, versions: [audioVersion({ kind: 'unknown' as never })] }], 1), /Invalid playlist audio versions/);
   assert.throws(() => parsePlaylist([{ ...legacy, versions: [audioVersion({ url: 'http://cdn.example.org/a.mp3' })] }], 1), /Invalid playlist audio versions/);
+  assert.throws(() => parsePlaylist([{ ...legacy, versions: [audioVersion({ parts: [partList[0]] })] }], 1), /Invalid playlist audio versions/);
+  assert.throws(() => parsePlaylist([{ ...legacy, versions: [audioVersion({ duration_seconds: Number.NaN })] }], 1), /Invalid playlist audio versions/);
   assert.throws(() => parsePlaylist([{ ...legacy, versions: [audioVersion({ scripture_start_seconds: 60 })] }], 1), /Invalid playlist audio versions/);
   assert.throws(() => parsePlaylist([{ ...legacy, versions: [audioVersion({ start_seconds: 60 })] }], 1), /Invalid playlist audio versions/);
   assert.throws(() => parsePlaylist([{ ...legacy, versions: [audioVersion({ review_status: 'draft' as never })] }], 1), /Invalid playlist audio versions/);
   assert.throws(() => parsePlaylist([{ ...legacy, versions: [original, original] }], 1), /Invalid playlist audio versions/);
+  assert.throws(() => parsePlaylist([{ ...legacy, versions: [audioVersion({ id: 'unknown' as never })] }], 1), /Invalid playlist audio versions/);
   assert.throws(() => parsePlaylist([{ ...legacy, versions: [audioVersion({ url: 'https://cdn.example.org/other.mp3' })] }], 1), /Original playlist track differs/);
+  assert.throws(() => parsePlaylist([{ ...legacy, versions: [audioVersion({ duration_seconds: 61 })] }], 1), /Original playlist track differs/);
+  assert.throws(() => parsePlaylist([{ ...legacy, versions: [audioVersion({ scripture_start_seconds: 9 })] }], 1), /Original playlist track differs/);
+  assert.throws(() => parsePlaylist([{ ...legacy, versions: [audioVersion({ review_status: 'pending' })] }], 1), /Original playlist track differs/);
 });

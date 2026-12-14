@@ -283,7 +283,8 @@ function Companion({ store }: { store: ProgressStore }) {
     setBackupBusy(true);
     try {
       if (!playback.flush()) throw new Error(t('error.unsavedListeningExport'));
-      await reader.current?.capture();
+      const readingSaved = await reader.current?.capture();
+      if (readingSaved === false) throw new Error(t('error.progressSave'));
       if (!await Sharing.isAvailableAsync()) throw new Error(t('error.sharingUnavailable'));
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
       const file = new File(Paths.cache, `kinh-tang-pali-progress-${timestamp}-${++sequence.current}.json`);
@@ -311,7 +312,8 @@ function Companion({ store }: { store: ProgressStore }) {
       if (file.size > 20 * 1024 * 1024) throw new Error(t('error.backupTooLarge'));
       const snapshot: unknown = JSON.parse(await file.text());
       if (!playback.stop()) throw new Error(t('error.stopAudioBeforeImport'));
-      await reader.current?.capture();
+      const readingSaved = await reader.current?.capture();
+      if (readingSaved === false) throw new Error(t('error.progressSave'));
       // Invalidate immediately, not merely on React's next render, so queued
       // callbacks cannot write old positions over the imported records.
       reader.current?.suspend();
@@ -331,7 +333,9 @@ function Companion({ store }: { store: ProgressStore }) {
     <View style={styles.header}>
       {tab === 'reader' ? <>
         <IconButton icon="arrow-back-outline" label={t('nav.back')} onPress={back} />
-        <Text accessibilityRole="header" numberOfLines={1} style={styles.headerTitle}>{page.title}</Text>
+        <Text accessibilityRole="header" numberOfLines={1} style={styles.headerTitle}>
+          {page.uid ? page.title : t('library.title')}
+        </Text>
         {page.uid && <IconButton icon={bookmarked ? 'bookmark' : 'bookmark-outline'} label={bookmarked ? t('nav.removeBookmark') : t('nav.bookmark')} selected={bookmarked} onPress={bookmark} />}
         {page.uid && <IconButton icon="open-outline" label={t('nav.openBrowser')} onPress={() => void Linking.openURL(page.url)} />}
       </> : <>

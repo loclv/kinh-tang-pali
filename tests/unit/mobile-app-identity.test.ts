@@ -1,29 +1,31 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import identity from '../../apps/mobile/app-identity.json' with { type: 'json' };
+import type { AppConfigEnvironment } from '../../apps/mobile/app.config';
 
 // App Store name/subtitle 30, keyword field 100 (comma-joined), description 4000;
 // Google Play title 30, short description 80, full description 4000.
 const LIMITS = { title: 30, subtitle: 30, keywords: 100, shortDescription: 80, description: 4000 } as const;
 const locales = Object.keys(identity.storeListings) as (keyof typeof identity.storeListings)[];
 const length = (text: string): number => [...text].length;
-const appConfig = fileURLToPath(new URL('../../apps/mobile/app.config.ts', import.meta.url));
-
 interface LocaleStrings { ios: { CFBundleDisplayName: string }; android: { app_name: string } }
-const resolveConfig = (variant: 'production' | 'preview'): {
-  name: string;
-  version: string;
-  locales: Record<string, LocaleStrings>;
-  plugins: unknown[];
-} =>
-  JSON.parse(execFileSync(process.execPath, [
-    '--import', 'tsx', '--input-type=module', '-e',
-    // apps/mobile is CommonJS, so the ESM import wraps module.exports once more.
-    `const m = await import(${JSON.stringify(appConfig)}); const c = m.default?.default ?? m.default; console.log(JSON.stringify({ name: c.name, version: c.version, locales: c.locales, plugins: c.plugins }));`,
-  ], { env: { ...process.env, EXPO_PUBLIC_APP_VARIANT: variant, EAS_BUILD_PROFILE: '' }, encoding: 'utf8' }));
+const resolveConfig = async (variant: 'production' | 'preview') => {
+  const { createAppConfig } = await import('../../apps/mobile/app.config');
+  const config = createAppConfig({ EXPO_PUBLIC_APP_VARIANT: variant, EAS_BUILD_PROFILE: '' });
+  return {
+    name: config.name,
+    version: config.version,
+    locales: config.locales as Record<string, LocaleStrings>,
+    plugins: config.plugins as unknown[],
+  };
+};
+
+const appConfigEnvironment = (overrides: AppConfigEnvironment = {}): AppConfigEnvironment => ({
+  EXPO_PUBLIC_APP_VARIANT: 'production',
+  EAS_BUILD_PROFILE: 'development',
+  ...overrides,
+});
 
 test('every store listing fits App Store and Google Play limits', () => {
   for (const locale of locales) {
@@ -91,8 +93,8 @@ test('the store title contains the name shown on the device, as Apple expects', 
   }
 });
 
-test('app config localizes the home-screen name on both platforms and keeps the preview label', () => {
-  const { version: _version, plugins, ...production } = resolveConfig('production');
+test('app config localizes the home-screen name on both platforms and keeps the preview label', async () => {
+  const { version: _version, plugins, ...production } = await resolveConfig('production');
   assert.deepEqual(production, {
     name: 'Kinh Nikaya',
     locales: {
@@ -103,17 +105,79 @@ test('app config localizes the home-screen name on both platforms and keeps the 
   assert.ok(plugins.some(plugin => Array.isArray(plugin) && plugin[0] === 'expo-localization'
     && JSON.stringify(plugin[1]).includes('"en"') && JSON.stringify(plugin[1]).includes('"vi"')),
   'system language settings must advertise both supported interface languages');
-  const preview = resolveConfig('preview');
+  const preview = await resolveConfig('preview');
   assert.equal(preview.name, 'Kinh Nikaya Preview');
   assert.equal(preview.locales.en.ios.CFBundleDisplayName, 'Pali Canon Preview');
   assert.equal(preview.locales.vi.android.app_name, 'Kinh Nikaya Preview');
 });
 
-test('the store version comes from app-identity.json, and the app shows that same version', () => {
+test('app config validates variants, build numbers, and local HTTP release boundaries', async () => {
+  const { createAppConfig } = await import('../../apps/mobile/app.config');
+  const defaults = createAppConfig(appConfigEnvironment({ EAS_BUILD_PROFILE: 'production' }));
+  assert.equal(defaults.scheme, 'kinhtangpali');
+  assert.deepEqual(defaults.platforms, ['ios', 'android']);
+  assert.equal(defaults.userInterfaceStyle, 'light');
+  assert.equal(defaults.orientation, 'default');
+  assert.equal(defaults.ios?.bundleIdentifier, 'io.github.streamentry.kinhtangpali');
+  assert.equal(defaults.ios?.buildNumber, '1');
+  assert.equal(defaults.ios?.supportsTablet, true);
+  assert.equal(defaults.ios?.infoPlist?.ITSAppUsesNonExemptEncryption, false);
+  assert.equal(defaults.android?.package, 'io.github.streamentry.kinhtangpali');
+  assert.equal(defaults.android?.versionCode, 1);
+  assert.deepEqual(defaults.android?.blockedPermissions, ['android.permission.RECORD_AUDIO']);
+  const audioPlugin = defaults.plugins?.find((plugin: unknown) => Array.isArray(plugin) && plugin[0] === 'expo-audio') as
+    [string, { enableBackgroundPlayback?: boolean; recordAudioAndroid?: boolean }] | undefined;
+  assert.equal(audioPlugin?.[1].enableBackgroundPlayback, true);
+  assert.equal(audioPlugin?.[1].recordAudioAndroid, false);
+
+  const localHttp = createAppConfig(appConfigEnvironment({
+    EXPO_PUBLIC_SITE_URL: 'http://127.0.0.1:8081/kinh-tang-pali/', APP_BUILD_NUMBER: '9',
+  }));
+  assert.equal(localHttp.ios?.buildNumber, '9');
+  assert.equal(localHttp.android?.versionCode, 9);
+  assert.deepEqual((localHttp.ios?.infoPlist as Record<string, unknown>).NSAppTransportSecurity,
+    { NSAllowsLocalNetworking: true });
+  const localNetworking = localHttp.plugins?.find((plugin: unknown) => Array.isArray(plugin) && plugin[0] === 'expo-build-properties') as
+    [string, { android?: { usesCleartextTraffic?: boolean } }] | undefined;
+  assert.equal(localNetworking?.[1].android?.usesCleartextTraffic, true);
+
+  const production = createAppConfig(appConfigEnvironment({
+    EAS_BUILD_PROFILE: 'production', EXPO_PUBLIC_SITE_URL: 'https://streamentry.github.io/kinh-tang-pali/',
+  }));
+  assert.equal(production.ios?.infoPlist?.NSAppTransportSecurity, undefined);
+  const productionNetworking = production.plugins?.find((plugin: unknown) => Array.isArray(plugin) && plugin[0] === 'expo-build-properties') as
+    [string, { android?: { usesCleartextTraffic?: boolean } }] | undefined;
+  assert.equal(productionNetworking?.[1].android?.usesCleartextTraffic, false);
+
+  assert.throws(() => createAppConfig(appConfigEnvironment({ EXPO_PUBLIC_APP_VARIANT: 'staging' })),
+    /EXPO_PUBLIC_APP_VARIANT must be production or preview/);
+  for (const url of [
+    'not a URL',
+    'ftp://streamentry.github.io/kinh-tang-pali/',
+    'https://user:pass@streamentry.github.io/kinh-tang-pali/',
+    'https://:pass@streamentry.github.io/kinh-tang-pali/',
+    'https://streamentry.github.io/kinh-tang-pali/?preview=1',
+    'https://streamentry.github.io/kinh-tang-pali/#section',
+  ]) {
+    assert.throws(() => createAppConfig(appConfigEnvironment({ EXPO_PUBLIC_SITE_URL: url })));
+  }
+  assert.throws(() => createAppConfig(appConfigEnvironment({
+    EAS_BUILD_PROFILE: 'production', EXPO_PUBLIC_SITE_URL: 'http://localhost:4321/',
+  })), /Production builds must use an HTTPS website/);
+  assert.throws(() => createAppConfig(appConfigEnvironment({
+    EXPO_PUBLIC_APP_VARIANT: 'preview', EAS_BUILD_PROFILE: 'production',
+  })), /production EAS profile must use the production app variant/);
+  for (const buildNumber of ['0', '-1', '1.5', 'NaN', '9007199254740992']) {
+    assert.throws(() => createAppConfig(appConfigEnvironment({ APP_BUILD_NUMBER: buildNumber })),
+      /APP_BUILD_NUMBER must be a positive integer/);
+  }
+});
+
+test('the store version comes from app-identity.json, and the app shows that same version', async () => {
   // Settings once said 0.1.0 (package.json) while the stores got 1.0.0 from a literal in app.config.ts.
   assert.match(identity.version, /^\d+\.\d+\.\d+$/);
-  assert.equal(resolveConfig('production').version, identity.version);
-  assert.equal(resolveConfig('preview').version, identity.version);
+  assert.equal((await resolveConfig('production')).version, identity.version);
+  assert.equal((await resolveConfig('preview')).version, identity.version);
   const app = readFileSync(new URL('../../apps/mobile/App.tsx', import.meta.url), 'utf8');
   assert.ok(app.includes('{identity.version}'), 'settings must render identity.version');
   assert.ok(!/Kinh Tạng Pāli · \d/.test(app), 'settings must not hard-code a version');

@@ -110,6 +110,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
   const scrollMetrics = useRef({ offset: 0, content: 1, viewport: 1 });
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSaved = useRef('');
+  const pendingPositions = useRef(new Map<string, ReadingPosition>());
   const navigationRequest = useRef(0);
   const scheduleSaveRef = useRef<() => void>(() => {});
   const data = props.database.database;
@@ -118,14 +119,28 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
   currentLayer.current = layer;
   currentSize.current = textSize;
 
+  const retryPendingPositions = useCallback((exceptPageUrl?: string) => {
+    let complete = true;
+    for (const [savedPageUrl, position] of pendingPositions.current) {
+      if (savedPageUrl === exceptPageUrl) continue;
+      let saved = false;
+      try { saved = props.onReading(position); } catch { /* Keep failed progress available for retry. */ }
+      if (saved) pendingPositions.current.delete(savedPageUrl);
+      else complete = false;
+    }
+    return complete;
+  }, [props.onReading]);
+
   const saveVisiblePosition = useCallback(() => {
     const activeDoc = currentDoc.current;
-    if (!activeDoc) return true;
+    const activePageUrl = activeDoc ? pageUrl(props.siteUrl, activeDoc.collection, activeDoc.uid) : undefined;
+    const pendingSaved = retryPendingPositions(activePageUrl);
+    if (!activeDoc) return pendingSaved;
     const ratio = Math.max(0, Math.min(1,
       scrollMetrics.current.offset / Math.max(1, scrollMetrics.current.content - scrollMetrics.current.viewport)));
     const segmentId = visibleSegment.current;
     const position: ReadingPosition = {
-      pageUrl: pageUrl(props.siteUrl, activeDoc.collection, activeDoc.uid),
+      pageUrl: activePageUrl!,
       title: documentTitle(activeDoc, language),
       uid: activeDoc.uid,
       segmentId,
@@ -136,10 +151,15 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       textSize: currentSize.current,
     };
     const signature = JSON.stringify(position);
-    if (signature === lastSaved.current) return true;
-    lastSaved.current = signature;
-    return props.onReading(position);
-  }, [language, props.onReading, props.siteUrl]);
+    if (signature === lastSaved.current && !pendingPositions.current.has(position.pageUrl)) return pendingSaved;
+    let saved = false;
+    try { saved = props.onReading(position); } catch { /* Keep failed progress available for retry. */ }
+    if (saved) {
+      lastSaved.current = signature;
+      pendingPositions.current.delete(position.pageUrl);
+    } else pendingPositions.current.set(position.pageUrl, position);
+    return saved && pendingSaved;
+  }, [language, props.onReading, props.siteUrl, retryPendingPositions]);
 
   const scheduleSave = useCallback(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current);

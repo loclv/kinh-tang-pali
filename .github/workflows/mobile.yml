@@ -111,6 +111,8 @@ jobs:
         run: npm run assets -- --check
       - name: Test progress and playback logic
         run: npm test
+      - name: Test native screens and interactions with coverage
+        run: npm run test:ui:coverage
       - name: Bundle iOS and Android
         # platforms in app config contains only ios/android. This does not create
         # signed binaries and does not prove device background-audio behavior.
