@@ -4,7 +4,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import App from '../App';
 import { openProgressStore } from '../src/storage';
 import { usePlayback } from '../src/usePlayback';
-import { translate } from '../src/localization';
+import { localizeAudioVersionMetadata, translate } from '../src/localization';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
@@ -55,7 +55,13 @@ const mockPlayback = {
 beforeEach(() => {
   jest.spyOn(Linking, 'getInitialURL').mockResolvedValue(null);
   mockStore.getAppLanguage.mockReturnValue('en');
-  Object.assign(mockPlayback, { track: null, status: { ...mockPlayback.status, queueRemaining: 0 } });
+  Object.assign(mockPlayback, {
+    track: null,
+    status: { position: 0, duration: 0, playing: false, loading: false, rate: 1,
+      queueRemaining: 0, autoNext: true, previousAvailable: false, completed: false,
+      error: null, preferenceError: null, stopAfterCurrent: false },
+    persistence: { pendingCount: 0, error: null },
+  });
   mockPlayback.playTrack.mockReset();
   mockPlayback.playTrack.mockImplementation(() => {});
   mockStore.listReadings.mockReturnValue([]);
@@ -71,6 +77,8 @@ beforeEach(() => {
 test('home, library and saved tabs switch with the selected language', async () => {
   const view = await render(<App />);
   expect(await view.findByText(translate('en', 'home.title'))).toBeTruthy();
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.openLibrary') }));
+  expect(await view.findByRole('header', { name: translate('en', 'library.title') })).toBeTruthy();
 
   const library = view.getByRole('tab', { name: translate('en', 'tab.library') });
   await fireEvent.press(library);
@@ -137,6 +145,10 @@ test('home resumes an English reading with the saved layer and offers a bookmark
     message: 'The Root of All Things\nhttps://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/',
   });
   share.mockRestore();
+  const openUrl = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.openBrowser') }));
+  expect(openUrl).toHaveBeenCalledWith(saved.pageUrl);
+  openUrl.mockRestore();
   await view.unmount();
 });
 
@@ -185,7 +197,7 @@ test('recent tab shows one current record per audio version and a reading positi
   const listening = {
     track: {
       uid: 'mn1', title: 'MN 1', pageUrl, version: {
-        id: 'original', label: 'Vietnamese 2026', description: 'Sutta', kind: 'sutta',
+        id: 'original', label: 'Kinh văn Việt 2026', description: 'Dùng lại audio chuẩn hiện có; bắt đầu từ mốc kinh văn.', kind: 'sutta',
         url: 'https://audio.example.org/mn1.mp3', duration_seconds: 120,
         scripture_start_seconds: 0, start_seconds: 0, review_status: 'approved',
       },
@@ -204,20 +216,63 @@ test('recent tab shows one current record per audio version and a reading positi
   expect(await view.findByRole('button', {
     name: translate('en', 'listening.continue', { title: 'The Root of All Things', version: 'Vietnamese 2026' }),
   })).toBeTruthy();
+  expect(view.queryByText('Kinh văn Việt 2026')).toBeNull();
   expect(view.getAllByRole('button', {
     name: translate('en', 'listening.continue', { title: 'The Root of All Things', version: 'Vietnamese 2026' }),
   })).toHaveLength(1);
+  await fireEvent.press(view.getByRole('button', {
+    name: translate('en', 'reading.continue', { title: 'The Root of All Things' }),
+  }));
+  expect(await view.findByText(/So I have heard/i)).toBeTruthy();
   await view.unmount();
 });
 
-test('startup storage failure offers retry and recovers to Home', async () => {
+test('startup storage failure can open the website and retry into Home', async () => {
+  const openUrl = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   (openProgressStore as jest.Mock)
     .mockImplementationOnce(() => { throw new Error('Database unavailable'); })
     .mockReturnValue(mockStore);
   const view = await render(<App />);
   expect(view.getByText(translate('en', 'app.openDataError'))).toBeTruthy();
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'common.readOnWebsite') }));
+  expect(openUrl).toHaveBeenCalledWith('https://streamentry.github.io/kinh-tang-pali/');
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'common.retry') }));
   expect(await view.findByRole('header', { name: translate('en', 'home.title') })).toBeTruthy();
+  await view.unmount();
+  openUrl.mockRestore();
+});
+
+test('home opens its daily reading shortcut in the local reader', async () => {
+  const view = await render(<App />);
+  const daily = await view.findByRole('button', { name: /Read today's/ });
+  const label = String(daily.props.accessibilityLabel);
+  const title = label.split(': ').slice(1).join(': ');
+  await fireEvent.press(daily);
+  expect(await view.findByRole('header', { name: title })).toBeTruthy();
+  await view.unmount();
+});
+
+test('Home opens recent history when more than four reading positions are saved', async () => {
+  const readings = Array.from({ length: 5 }, (_, index) => ({
+    pageUrl: `https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn${index + 1}/`,
+    title: `MN ${index + 1}`, uid: `mn${index + 1}`, segmentId: `mn${index + 1}:1.1`,
+    segmentOffset: 0, scrollRatio: 0.1, mode: 'en' as const, column: 'english' as const,
+    textSize: 1, updatedAt: 1_800_000_000_000 - index,
+  }));
+  mockStore.listReadings.mockReturnValue(readings);
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'home.history') }));
+  expect(await view.findByRole('header', { name: translate('en', 'saved.recentReadings') })).toBeTruthy();
+  await view.unmount();
+});
+
+test('settings source action opens the credits page', async () => {
+  const openUrl = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'settings.sources') }));
+  expect(openUrl).toHaveBeenCalledWith('https://streamentry.github.io/kinh-tang-pali/credits/');
+  openUrl.mockRestore();
   await view.unmount();
 });
 
@@ -254,12 +309,66 @@ test('resuming a saved recording loads the current same-version queue and presen
     expect(current).toEqual(expect.objectContaining({ uid: 'mn1', title: 'The Root of All Things' }));
     expect(next).toEqual([expect.objectContaining({ uid: 'mn2', title: 'All the Defilements' })]);
     expect(alert).toHaveBeenCalledWith(translate('en', 'error.audioUpdatedTitle'), translate('en', 'error.audioUpdatedBody'));
+    mockPlayback.playTrack.mockClear();
+    await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.saved') }));
+    await fireEvent.press(view.getByRole('tab', { name: translate('en', 'saved.recent') }));
+    await fireEvent.press(view.getByRole('button', { name: continueLabel }));
+    await waitFor(() => expect(mockPlayback.playTrack).toHaveBeenCalled());
   } finally {
     global.fetch = savedFetch;
     alert.mockRestore();
   }
 });
 
+
+test('App forwards player controls and unsaved-progress retries to the playback controller', async () => {
+  const pageUrl = 'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/';
+  const track = {
+    uid: 'mn1', title: 'The Root of All Things', pageUrl,
+    version: { id: 'original', label: 'Vietnamese 2026', description: 'Sutta reading', kind: 'sutta',
+      url: 'https://audio.example.org/mn1.mp3', duration_seconds: 120,
+      scripture_start_seconds: 20, start_seconds: 0, review_status: 'pending' },
+  };
+  Object.assign(mockPlayback, {
+    track,
+    status: { ...mockPlayback.status, position: 35, duration: 120, playing: true,
+      queueRemaining: 2, previousAvailable: true, error: 'Network request failed' },
+    persistence: { pendingCount: 1, error: 'Could not save listening position.' },
+  });
+  for (const method of [mockPlayback.toggle, mockPlayback.retry, mockPlayback.retrySaves, mockPlayback.stop,
+    mockPlayback.seek, mockPlayback.skip, mockPlayback.nextTrack, mockPlayback.previousTrack, mockPlayback.setRate,
+    mockPlayback.setAutoNext]) method.mockClear();
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.retrySave') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.pauseAudio') }));
+  await fireEvent.press(view.getByRole('button', {
+    name: translate('en', 'player.open', { title: track.title }),
+  }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.pause') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.back15') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.forward15') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.previous') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.next') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.rate', { rate: 1.5 }) }));
+  await fireEvent(view.getByRole('switch', { name: translate('en', 'player.autoNextAccessibility') }), 'valueChange', false);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.summary') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.sutta') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.retry') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.stop') }));
+  expect(mockPlayback.retrySaves).toHaveBeenCalledTimes(1);
+  expect(mockPlayback.toggle).toHaveBeenCalledTimes(2);
+  expect(mockPlayback.skip).toHaveBeenNthCalledWith(1, -15);
+  expect(mockPlayback.skip).toHaveBeenNthCalledWith(2, 15);
+  expect(mockPlayback.previousTrack).toHaveBeenCalledTimes(1);
+  expect(mockPlayback.nextTrack).toHaveBeenCalledTimes(1);
+  expect(mockPlayback.setRate).toHaveBeenCalledWith(1.5);
+  expect(mockPlayback.setAutoNext).toHaveBeenCalledWith(false);
+  expect(mockPlayback.seek).toHaveBeenNthCalledWith(1, 0);
+  expect(mockPlayback.seek).toHaveBeenNthCalledWith(2, 20);
+  expect(mockPlayback.retry).toHaveBeenCalledTimes(1);
+  expect(mockPlayback.stop).toHaveBeenCalledTimes(1);
+  await view.unmount();
+});
 
 test('valid backup import stops audio, suspends the reader, and imports the selected snapshot', async () => {
   const snapshot = { schemaVersion: 1, readings: [], listenings: [], bookmarks: [] };
@@ -320,12 +429,14 @@ test('saved audio falls back to bundled same-version neighbors when the live que
   global.fetch = fetchMock as never;
   try {
     const view = await render(<App />);
-    const continueLabel = translate('en', 'listening.continue', { title: 'The Root of All Things', version: version.label });
+    const audioVersion = localizeAudioVersionMetadata('en', version);
+    const continueLabel = translate('en', 'listening.continue', { title: 'The Root of All Things', version: audioVersion.label });
     await fireEvent.press(await view.findByRole('button', { name: continueLabel }));
     expect(await view.findByText(translate('en', 'error.audioQueueFallback'))).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const [playingTrack, _position, queue] = mockPlayback.playTrack.mock.calls[0];
     expect(playingTrack.uid).toBe('mn1');
+    expect(playingTrack.version.label).toBe(audioVersion.label);
     expect(queue.length).toBeGreaterThan(0);
     expect(queue.every((neighbor: { version: { id: string } }) => neighbor.version.id === version.id)).toBe(true);
     await view.unmount();
@@ -386,6 +497,29 @@ test('audio load failure explains the missing connection and keeps the saved ite
     global.fetch = savedFetch;
     alert.mockRestore();
   }
+});
+
+test('offline reader progress errors remain visible after the sutta title loads', async () => {
+  mockStore.getReading.mockImplementation(() => { throw new Error('Network request failed'); });
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
+  expect(mockStore.getReading).toHaveBeenCalled();
+  expect(await view.findByText(translate('en', 'error.libraryUnavailable'))).toBeTruthy();
+  expect(view.getByRole('header', { name: 'The Root of All Things' })).toBeTruthy();
+  await view.unmount();
+});
+
+test('Saved bookmark opens its offline sutta and selected English passage', async () => {
+  mockStore.getBookmarks.mockReturnValue([{
+    pageUrl: 'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/',
+    title: 'MN 1', uid: 'mn1', updatedAt: 1_800_000_000_000,
+  }]);
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.saved') }));
+  await fireEvent.press(view.getByRole('button', { name: `${translate('en', 'common.open')} The Root of All Things` }));
+  expect(await view.findByText(/So I have heard/i)).toBeTruthy();
+  await view.unmount();
 });
 
 test('Saved bookmark removal updates the local collection and shows empty state', async () => {
@@ -483,10 +617,11 @@ test('reader audio selection reaches the native queue with English metadata', as
     await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
     await fireEvent.press(view.getByRole('button', { name: translate('en', 'reader.openAudio') }));
     await view.findByText(translate('en', 'reader.audioNeedsInternet'));
-    await fireEvent.press(view.getByRole('button', { name: translate('en', 'reader.playVersion', { version: version.label }) }));
+    const audioVersion = localizeAudioVersionMetadata('en', version);
+    await fireEvent.press(view.getByRole('button', { name: translate('en', 'reader.playVersion', { version: audioVersion.label }) }));
     await waitFor(() => expect(mockPlayback.playTrack).toHaveBeenCalled());
     expect(mockPlayback.playTrack.mock.calls[0][0]).toEqual(expect.objectContaining({
-      uid: 'mn1', title: 'The Root of All Things', version,
+      uid: 'mn1', title: 'The Root of All Things', version: { ...version, ...audioVersion },
     }));
     await view.unmount();
   } finally { global.fetch = savedFetch; }

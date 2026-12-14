@@ -9,7 +9,7 @@ const track = {
   title: 'The Root of All Things',
   pageUrl: 'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/',
   version: {
-    id: 'original', label: 'Vietnamese 2026', description: 'A short audio description.', kind: 'sutta',
+    id: 'original', label: 'Kinh văn Việt 2026', description: 'Dùng lại audio chuẩn hiện có; bắt đầu từ mốc kinh văn.', kind: 'sutta',
     url: 'https://streamentry.github.io/kinh-tang-pali/audio/mn1.mp3', duration_seconds: 120,
     scripture_start_seconds: 20, start_seconds: 0, review_status: 'pending',
   },
@@ -60,6 +60,8 @@ const renderPlayer = async (value: ReturnType<typeof playback>, onClose = jest.f
 test('player controls preserve auto-next, track navigation, rate, seek, and reading actions', async () => {
   const state = playback();
   const { view, onClose, onRead, onInteraction } = await renderPlayer(state);
+  expect(view.getByText(/Vietnamese 2026/)).toBeTruthy();
+  expect(view.queryByText('Kinh văn Việt 2026')).toBeNull();
 
   const autoNext = view.getByRole('switch', { name: translate('en', 'player.autoNextAccessibility') });
   expect(autoNext.props.value).toBe(true);
@@ -95,7 +97,7 @@ test('player controls preserve auto-next, track navigation, rate, seek, and read
   expect(state.seek).toHaveBeenNthCalledWith(4, 20);
 
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.showInfo') }));
-  expect(view.getByText('A short audio description.')).toBeTruthy();
+  expect(view.getByText('Reuses the standard Vietnamese audio and starts at the sutta text.')).toBeTruthy();
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.read') }));
   expect(onRead).toHaveBeenCalledWith(track.pageUrl);
   expect(onClose).toHaveBeenCalled();
@@ -136,6 +138,8 @@ test('mini player is absent without a track and exposes pause and open actions w
   const onOpen = jest.fn();
   const view = await render(<LanguageProvider store={null}><MiniPlayer playback={state as never} onOpen={onOpen} /></LanguageProvider>);
   expect(view.getByText('The Root of All Things')).toBeTruthy();
+  expect(view.getByText(/Vietnamese 2026/)).toBeTruthy();
+  expect(view.queryByText('Kinh văn Việt 2026')).toBeNull();
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.open', { title: track.title }) }));
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.pauseAudio') }));
   expect(onOpen).toHaveBeenCalledTimes(1);

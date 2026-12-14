@@ -22,7 +22,7 @@ import { NavigationRequests } from './src/navigation-requests';
 import { Button, clock, dateLabel, EmptyState, Icon, IconButton, InfoRow, ProgressBar, Section, ui, type IconName } from './src/ui';
 import { colors } from './src/theme';
 import { LanguageProvider, useLanguage } from './src/LanguageProvider';
-import { formatNumber, translateError } from './src/localization';
+import { formatNumber, localizeAudioVersionMetadata, translateError } from './src/localization';
 import identity from './app-identity.json';
 
 const configuredSite = process.env.EXPO_PUBLIC_SITE_URL ?? WEBSITE_URL;
@@ -71,6 +71,7 @@ function Companion({ store }: { store: ProgressStore }) {
   const [offlineCatalog, setOfflineCatalog] = useState<OfflineCatalog | null>(null);
   const [storageError, setStorageError] = useState<StorageIssue | null>(null);
   const [page, setPage] = useState<PageInfo>(() => ({ url: SITE_URL, title: t('library.title'), uid: null }));
+  const currentPageUrl = useRef(SITE_URL);
   const [incomingLink, setIncomingLink] = useState<string | null>(null);
   const [canGoBack, setCanGoBack] = useState(false);
   const [playerVisible, setPlayerVisible] = useState(false);
@@ -122,7 +123,8 @@ function Companion({ store }: { store: ProgressStore }) {
   const localizedTrack = useCallback((track: NativeTrack): NativeTrack => ({
     ...track,
     title: displayTitle(track.uid, track.title),
-  }), [displayTitle]);
+    version: { ...track.version, ...localizeAudioVersionMetadata(language, track.version) },
+  }), [displayTitle, language]);
   const refresh = useCallback((retry = false) => {
     try {
       setRecords({
@@ -192,9 +194,12 @@ function Companion({ store }: { store: ProgressStore }) {
     return () => subscription.remove();
   }, [tab, back, navigation]);
   const onPage = useCallback((incoming: PageInfo) => {
+    const nextUrl = normalizePageUrl(incoming.url);
+    const pageChanged = currentPageUrl.current !== nextUrl;
+    currentPageUrl.current = nextUrl;
     setPage(previous => ({ ...incoming, title: cleanTitle(incoming.title || t('library.title')),
-      uid: incoming.uid ?? (normalizePageUrl(previous.url) === normalizePageUrl(incoming.url) ? previous.uid : null) }));
-    setStorageError(previous => previous?.kind === 'reader' ? null : previous);
+      uid: incoming.uid ?? (normalizePageUrl(previous.url) === nextUrl ? previous.uid : null) }));
+    if (pageChanged) setStorageError(previous => previous?.kind === 'reader' ? null : previous);
   }, [t]);
   const saveReading = useCallback((position: ReadingPosition) => {
     try {
@@ -497,9 +502,10 @@ function ReadingCard({ item, title = item.title, onPress }: { item: SavedReading
 }
 function ListeningCard({ item, title = item.track.title, onPress }: { item: SavedListening; title?: string; onPress(): void }) {
   const { language, t } = useLanguage();
-  return <Pressable accessibilityRole="button" accessibilityLabel={t('listening.continue', { title, version: item.track.version.label })} onPress={onPress} style={({ pressed }) => [ui.card, pressed && ui.pressed]}>
+  const version = localizeAudioVersionMetadata(language, item.track.version);
+  return <Pressable accessibilityRole="button" accessibilityLabel={t('listening.continue', { title, version: version.label })} onPress={onPress} style={({ pressed }) => [ui.card, pressed && ui.pressed]}>
     <View style={ui.row}><Icon name="headset-outline" size={18} /><Text style={[ui.eyebrow, ui.grow]}>{item.track.uid.toUpperCase()}</Text><Text style={ui.small}>{dateLabel(item.updatedAt, language)}</Text></View>
-    <Text style={ui.cardTitle}>{title}</Text><Text style={ui.small}>{item.track.version.label}</Text>
+    <Text style={ui.cardTitle}>{title}</Text><Text style={ui.small}>{version.label}</Text>
     <ProgressBar value={item.position / item.duration} /><Text style={ui.small}>{item.completed ? t('listening.completed') : `${clock(item.position)} / ${clock(item.duration)}`}</Text>
   </Pressable>;
 }

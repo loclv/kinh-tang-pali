@@ -15,7 +15,7 @@ import {
 import { colors } from './theme';
 import { Button, clock, EmptyState, Icon, IconButton, InfoRow, ui, type IconName } from './ui';
 import { useLanguage } from './LanguageProvider';
-import { formatNumber, translateError, type MessageKey } from './localization';
+import { formatNumber, localizeAudioVersionMetadata, translateError, type MessageKey } from './localization';
 
 export interface NativeReaderHandle {
   capture(): Promise<boolean>;
@@ -181,8 +181,9 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       if (request !== navigationRequest.current) return false;
       const canonicalUrl = pageUrl(props.siteUrl, collection, uid);
       let saved = requestedPosition ?? null;
+      let readingError: string | null = null;
       try { saved ??= props.getReading(canonicalUrl); }
-      catch (error) { props.onError(error instanceof Error ? error.message : 'Không đọc được vị trí đã lưu.'); }
+      catch (error) { readingError = error instanceof Error ? error.message : 'Không đọc được vị trí đã lưu.'; }
       const preferredLayer = readerLayerForLanguage(language, saved?.column, loaded.offlineExcludedLayers);
       const preferredSize = Math.max(0, Math.min(4, saved?.textSize ?? 1));
       visibleSegment.current = saved?.segmentId ?? loaded.segments[0]?.id ?? null;
@@ -199,6 +200,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       setDocumentLoading(false);
       props.onPage({ url: canonicalUrl, title: documentTitle(loaded, language), uid: loaded.uid });
       props.onNavigation(true);
+      if (readingError) props.onError(readingError);
       if (saved) {
         const segmentIndex = loaded.segments.findIndex(segment => segment.id === saved!.segmentId);
         const fallbackIndex = Math.round(saved.scrollRatio * Math.max(0, loaded.segments.length - 1));
@@ -502,22 +504,25 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
         <ScrollView contentContainerStyle={ui.content}>
           <Text accessibilityRole="header" style={ui.sectionTitle}>{document.uid.toUpperCase()} · {documentTitle(document, language)}</Text>
           <InfoRow icon="cloud-outline">{t('reader.audioNeedsInternet')}</InfoRow>
-          {audioVersions.map(version => <View key={version.id} style={[ui.card, styles.audioVersion]}>
-            <Pressable accessibilityRole="button" accessibilityLabel={t('reader.playVersion', { version: version.label })} onPress={() => void startAudio(version.id)}
-              style={({ pressed }) => [styles.audioChoice, pressed && ui.pressed]}>
-              <Icon name="play-circle-outline" size={22} />
-              <View style={ui.grow}><Text style={ui.body}>{version.label}</Text>
-                <Text style={ui.small}>{clock(version.duration_seconds)} · {version.review_status === 'pending' ? t('reader.pendingReview') : t('reader.reviewed')}</Text></View>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={expandedAudioVersion === version.id
-              ? t('reader.hideAudioInfo', { version: version.label }) : t('reader.showAudioInfo', { version: version.label })}
-              accessibilityState={{ expanded: expandedAudioVersion === version.id }} onPress={() => setExpandedAudioVersion(current => current === version.id ? null : version.id)}
-              style={styles.audioInfo}>
-              <Icon name="information-circle-outline" size={17} /><Text style={ui.small}>{t('reader.audioInfo')}</Text>
-              <Icon name={expandedAudioVersion === version.id ? 'chevron-up-outline' : 'chevron-down-outline'} size={16} />
-            </Pressable>
-            {expandedAudioVersion === version.id && <Text style={ui.small}>{version.description}</Text>}
-          </View>)}
+          {audioVersions.map(version => {
+            const audioVersion = localizeAudioVersionMetadata(language, version);
+            return <View key={version.id} style={[ui.card, styles.audioVersion]}>
+              <Pressable accessibilityRole="button" accessibilityLabel={t('reader.playVersion', { version: audioVersion.label })} onPress={() => void startAudio(version.id)}
+                style={({ pressed }) => [styles.audioChoice, pressed && ui.pressed]}>
+                <Icon name="play-circle-outline" size={22} />
+                <View style={ui.grow}><Text style={ui.body}>{audioVersion.label}</Text>
+                  <Text style={ui.small}>{clock(version.duration_seconds)} · {version.review_status === 'pending' ? t('reader.pendingReview') : t('reader.reviewed')}</Text></View>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={expandedAudioVersion === version.id
+                ? t('reader.hideAudioInfo', { version: audioVersion.label }) : t('reader.showAudioInfo', { version: audioVersion.label })}
+                accessibilityState={{ expanded: expandedAudioVersion === version.id }} onPress={() => setExpandedAudioVersion(current => current === version.id ? null : version.id)}
+                style={styles.audioInfo}>
+                <Icon name="information-circle-outline" size={17} /><Text style={ui.small}>{t('reader.audioInfo')}</Text>
+                <Icon name={expandedAudioVersion === version.id ? 'chevron-up-outline' : 'chevron-down-outline'} size={16} />
+              </Pressable>
+              {expandedAudioVersion === version.id && <Text style={ui.small}>{audioVersion.description}</Text>}
+            </View>;
+          })}
         </ScrollView>
       </SafeAreaView>
     </Modal>

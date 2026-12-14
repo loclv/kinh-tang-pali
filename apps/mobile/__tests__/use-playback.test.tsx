@@ -129,10 +129,10 @@ test('multipart playback uses the native playlist and refreshes lock-screen part
     ], updateInterval: 500, loop: 'none',
   });
   expect(playlist.setActiveForLockScreen).toHaveBeenCalledWith(true,
-    expect.objectContaining({ artist: 'Vietnamese 2026 · Phần 1/2' }), expect.any(Object));
+    expect.objectContaining({ artist: 'Vietnamese 2026 · Part 1/2' }), expect.any(Object));
   listeners.get('trackChanged')?.(undefined);
   expect(playlist.updateLockScreenMetadata).toHaveBeenCalledWith(
-    expect.objectContaining({ artist: 'Vietnamese 2026 · Phần 1/2' }),
+    expect.objectContaining({ artist: 'Vietnamese 2026 · Part 1/2' }),
   );
   await hook.unmount();
   expect(playlist.release).toHaveBeenCalled();

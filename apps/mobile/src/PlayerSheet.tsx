@@ -8,7 +8,7 @@ import { Button, clock, Icon, IconButton, ui } from './ui';
 import { trackKey } from '../../../src/lib/native/protocol';
 import { SeekInteraction } from './seek-interaction';
 import { useLanguage } from './LanguageProvider';
-import { formatNumber, translateError } from './localization';
+import { formatNumber, localizeAudioVersionMetadata, translateError } from './localization';
 
 export type Playback = ReturnType<typeof usePlayback> & { queueNotice?: string | null };
 export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction }: {
@@ -24,6 +24,7 @@ export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction 
   seeking.configure(key, visible);
   useEffect(() => { setDragging(false); setPosition(0); setDescriptionExpanded(false); }, [key, visible]);
   if (!track) return null;
+  const audioVersion = localizeAudioVersionMetadata(language, track.version);
   return <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
     <SafeAreaView style={ui.page}>
       <View style={styles.header}><Text style={ui.eyebrow}>{t('player.listening')}</Text><IconButton icon="chevron-down-outline" label={t('player.collapse')} onPress={onClose} /></View>
@@ -31,7 +32,7 @@ export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction 
         <View style={styles.titles}>
           <Text style={ui.eyebrow}>{track.uid.toUpperCase()} · {track.version.kind === 'sutta' ? t('player.suttaText') : t('player.explanation')}</Text>
           <Text accessibilityRole="header" style={ui.title}>{track.title}</Text>
-          <Text style={ui.body}>{track.version.label}</Text>
+          <Text style={ui.body}>{audioVersion.label}</Text>
           {track.version.review_status === 'pending' && <Text style={styles.review}>{t('reader.pendingReview')}</Text>}
         </View>
         <View style={{ gap: 8 }}>
@@ -123,7 +124,7 @@ export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction 
           <Icon name="information-circle-outline" size={18} /><Text style={[ui.small, ui.grow]}>{t('player.info')}</Text>
           <Icon name={descriptionExpanded ? 'chevron-up-outline' : 'chevron-down-outline'} size={16} />
         </Pressable>
-        {descriptionExpanded && <Text style={ui.small}>{track.version.description}</Text>}
+        {descriptionExpanded && <Text style={ui.small}>{audioVersion.description}</Text>}
         <Button secondary icon="book-outline" onPress={() => { onClose(); onRead(track.pageUrl); }}>{t('player.read')}</Button>
       </ScrollView>
     </SafeAreaView>
@@ -144,13 +145,14 @@ export function ListeningSaveNotice({ playback }: { playback: Pick<Playback, 'pe
 }
 
 export function MiniPlayer({ playback, onOpen }: { playback: Playback; onOpen(): void }) {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const { track, status } = playback;
   if (!track) return null;
+  const audioVersion = localizeAudioVersionMetadata(language, track.version);
   return <View style={styles.mini}>
     <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={t('player.open', { title: track.title })} style={styles.miniInfo}>
       <Icon name="headset-outline" />
-      <View style={ui.grow}><Text numberOfLines={1} style={styles.miniTitle}>{track.title}</Text><Text numberOfLines={1} style={ui.small}>{track.version.label} · {clock(status.position)}</Text></View>
+      <View style={ui.grow}><Text numberOfLines={1} style={styles.miniTitle}>{track.title}</Text><Text numberOfLines={1} style={ui.small}>{audioVersion.label} · {clock(status.position)}</Text></View>
     </Pressable>
     <IconButton icon={status.playing ? 'pause' : 'play'} label={status.playing ? t('player.pauseAudio') : status.loading ? t('player.stopLoading') : t('player.playAudio')} onPress={playback.toggle} />
   </View>;

@@ -195,6 +195,15 @@ const english = {
   'reader.note': 'Note',
   'reader.openNote': 'Open note',
   'reader.hideNote': 'Hide note',
+  'audio.version.vietnamese2026': 'Vietnamese 2026',
+  'audio.version.englishTranslation': 'English translation',
+  'audio.version.explanationChildren': 'Explanation for children',
+  'audio.version.explanationAdults': 'Explanation for adults',
+  'audio.version.explanationOlderAdults': 'Explanation for older adults',
+  'audio.description.vietnamese2026': 'Reuses the standard Vietnamese audio and starts at the sutta text.',
+  'audio.description.vietnameseDefault': 'The standard Vietnamese audio available for this sutta.',
+  'audio.description.englishTranslation': 'Standard audio of the resolved English translation.',
+  'audio.description.explanation': 'Reads only the explanation; it does not repeat the sutta text.',
   'player.listening': 'LISTENING',
   'player.collapse': 'Collapse player',
   'player.suttaText': 'SUTTA TEXT',
@@ -447,6 +456,15 @@ const vietnamese: Record<MessageKey, string> = {
   'reader.note': 'Ghi chú',
   'reader.openNote': 'Mở ghi chú',
   'reader.hideNote': 'Thu gọn ghi chú',
+  'audio.version.vietnamese2026': 'Kinh văn Việt 2026',
+  'audio.version.englishTranslation': 'Bản dịch tiếng Anh',
+  'audio.version.explanationChildren': 'Diễn giải dành cho trẻ em',
+  'audio.version.explanationAdults': 'Diễn giải dành cho người trưởng thành',
+  'audio.version.explanationOlderAdults': 'Diễn giải dành cho người lớn tuổi',
+  'audio.description.vietnamese2026': 'Dùng lại audio chuẩn hiện có; bắt đầu từ mốc kinh văn.',
+  'audio.description.vietnameseDefault': 'Bản audio chuẩn hiện có.',
+  'audio.description.englishTranslation': 'Bản audio chuẩn của bản dịch tiếng Anh hiện có.',
+  'audio.description.explanation': 'Chỉ đọc phần diễn giải này; không đọc lặp lại kinh văn.',
   'player.listening': 'ĐANG NGHE',
   'player.collapse': 'Thu gọn trình phát',
   'player.suttaText': 'KINH VĂN',
@@ -506,6 +524,41 @@ export function translate(language: AppLanguage, key: MessageKey, values: Record
   const template = language === 'vi' ? vietnamese[key] : english[key];
   return template.replace(/\{([a-zA-Z][a-zA-Z0-9]*)\}/g, (placeholder, name: string) =>
     String(values[name] ?? placeholder));
+}
+
+const audioVersionLabelKeys: Record<string, MessageKey> = {
+  'Kinh văn Việt 2026': 'audio.version.vietnamese2026',
+  'Vietnamese 2026': 'audio.version.vietnamese2026',
+  'English translation': 'audio.version.englishTranslation',
+  'Bản dịch tiếng Anh': 'audio.version.englishTranslation',
+  'Diễn giải dành cho trẻ em': 'audio.version.explanationChildren',
+  'Explanation for children': 'audio.version.explanationChildren',
+  'Diễn giải dành cho người trưởng thành': 'audio.version.explanationAdults',
+  'Explanation for adults': 'audio.version.explanationAdults',
+  'Diễn giải dành cho người lớn tuổi': 'audio.version.explanationOlderAdults',
+  'Explanation for older adults': 'audio.version.explanationOlderAdults',
+};
+
+const audioVersionDescriptionKeys: Record<string, MessageKey> = {
+  'Dùng lại audio chuẩn hiện có; bắt đầu từ mốc kinh văn.': 'audio.description.vietnamese2026',
+  'Reuses the standard Vietnamese audio and starts at the sutta text.': 'audio.description.vietnamese2026',
+  'Bản audio chuẩn hiện có.': 'audio.description.vietnameseDefault',
+  'The standard Vietnamese audio available for this sutta.': 'audio.description.vietnameseDefault',
+  'Standard audio of the resolved English translation.': 'audio.description.englishTranslation',
+  'Bản audio chuẩn của bản dịch tiếng Anh hiện có.': 'audio.description.englishTranslation',
+  'Chỉ đọc phần diễn giải này; không đọc lặp lại kinh văn.': 'audio.description.explanation',
+  'Reads only the explanation; it does not repeat the sutta text.': 'audio.description.explanation',
+};
+
+export function localizeAudioVersionMetadata(
+  language: AppLanguage, version: { label: string; description: string },
+): { label: string; description: string } {
+  const labelKey = audioVersionLabelKeys[version.label];
+  const descriptionKey = audioVersionDescriptionKeys[version.description];
+  return {
+    label: labelKey ? translate(language, labelKey) : version.label,
+    description: descriptionKey ? translate(language, descriptionKey) : version.description,
+  };
 }
 
 export function detectAppLanguage(locales: readonly { languageCode?: string | null; languageTag?: string | null }[]): AppLanguage {

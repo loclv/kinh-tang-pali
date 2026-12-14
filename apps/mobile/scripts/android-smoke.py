@@ -886,12 +886,17 @@ class Smoke:
             raise SmokeFailure("No visible audio version exposes its information control.")
         label = version_button.get("content-desc", "")
         version_label = label.removeprefix(f"{self.copy('play')} ")
+        if self.language == 'en' and version_label != 'Vietnamese 2026':
+            raise SmokeFailure(f"English audio list showed untranslated version label: {version_label!r}")
         info_label = f"{self.copy('show_details_prefix')} {version_label}"
         expanded_info_label = f"{self.copy('hide_details_prefix')} {version_label}"
         if find_label(choices, self.args.package, info_label) is None:
             raise SmokeFailure("Audio version details control is missing.")
         self.tap_observed(choices, info_label)
         choices = self.wait_for("21a-audio-version-details", expanded_info_label)
+        if self.language == 'en' and find_label(choices, self.args.package,
+                'Reuses the standard Vietnamese audio and starts at the sutta text.') is None:
+            raise SmokeFailure("English audio details were not localized.")
         self.tap_observed(choices, expanded_info_label)
         choices = self.wait_for("21b-audio-version-details-closed", info_label)
         self.tap_observed(choices, label)
@@ -904,6 +909,11 @@ class Smoke:
             "22-player-mn2-paused", f"MN2 · {self.copy('sutta_text')}",
             self.copy("playback_position"), self.copy("auto_next"), self.copy("play"), timeout=20
         )
+        if self.language == 'en':
+            if find_label(player, self.args.package, 'Kinh văn Việt 2026') is not None:
+                raise SmokeFailure("English player showed an untranslated Vietnamese audio label.")
+            if find_label(player, self.args.package, 'Vietnamese 2026') is None:
+                raise SmokeFailure("English player is missing the translated audio version label.")
         show_details = "Show audio details" if self.language == "en" else "Xem thông tin bản nghe"
         hide_details = "Hide audio details" if self.language == "en" else "Ẩn thông tin bản nghe"
         if find_label(player, self.args.package, show_details) is not None:
