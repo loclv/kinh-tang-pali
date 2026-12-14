@@ -15,6 +15,7 @@
     "mobile:test": "npm --prefix apps/mobile test",
     "mobile:database": "node --import tsx scripts/build-mobile-text-database.ts && python3 scripts/package-mobile-text-database.py && python3 apps/mobile/scripts/materialize-mobile-text-database.py --source .cache/mobile/offline-text-db --output apps/mobile/src/offline-data --registry apps/mobile/src/offline-database.generated.ts",
     "test:native-bridge": "node tests/browser/native-bridge.mjs",
+    "test:telemetry-browser": "node tests/browser/telemetry.mjs",
     "check": "astro check",
     "test": "node --import tsx --test tests/**/*.test.ts",
     "validate": "tsx scripts/validate.ts && npm run quality:check && npm run explanations:check",

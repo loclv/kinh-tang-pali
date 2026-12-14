@@ -147,5 +147,10 @@ const pageSchema = {
       import { installNativeBridge } from '../lib/native/web-bridge';
       installNativeBridge();
     </script>
+    <script>
+      // Inert unless the build is configured and the reader opted in on the privacy page.
+      import { siteTelemetry } from '../lib/telemetry/site';
+      siteTelemetry();
+    </script>
   </body>
 </html>

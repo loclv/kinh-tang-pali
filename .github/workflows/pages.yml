@@ -58,6 +58,12 @@ jobs:
         run: npm run check
 
       - name: Build Astro and Pagefind
+        # Optional opt-in usage statistics. Repository variables (not secrets: the ingestion key is a public client
+        # key). When they are unset the build carries no telemetry and the privacy page is unchanged.
+        env:
+          PUBLIC_TELEMETRY_ENDPOINT: ${{ vars.PUBLIC_TELEMETRY_ENDPOINT }}
+          PUBLIC_TELEMETRY_KEY: ${{ vars.PUBLIC_TELEMETRY_KEY }}
+          PUBLIC_TELEMETRY_KID: ${{ vars.PUBLIC_TELEMETRY_KID }}
         run: npm run build
 
       - name: Built pages match their plan

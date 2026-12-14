@@ -6,15 +6,23 @@
  * store privacy forms ("App Privacy", "Data safety") must say the same thing as this page.
  * Facts here are checked against the code, not assumed:
  * - Google Analytics 4 is loaded by `src/layouts/Base.astro` on every page, including in the app.
+ * - Opt-in usage statistics (`src/lib/telemetry/`) are off by default and exist only when the build is configured.
+ *   When they are on, the app also reports them, so the store privacy forms (Apple "App Privacy", Google "Data safety")
+ *   must list the random install id and product-interaction events for those builds.
  * - Fonts and search index are self-hosted; audio MP3s come from Cloudflare R2.
  * - The app keeps progress in on-device SQLite (`apps/mobile/src/storage.ts`) with no account
  *   or upload; backups are files the reader exports themself (`docs/mobile-app.md`).
  * If any of those change, update this page and the store forms together.
  */
 import Base from '../layouts/Base.astro';
+import TelemetryConsent from '../components/TelemetryConsent.astro';
 import { pageTitle } from '../lib/seo';
+import { siteTelemetryConfig } from '../lib/telemetry/site';
 
-const updated = '2026-12-02';
+// The usage-statistics section exists only in builds that carry a telemetry configuration (PUBLIC_TELEMETRY_*), so the
+// text always matches what the deployed site and app can actually do. Without it the page is exactly as before.
+const telemetry = siteTelemetryConfig !== null;
+const updated = telemetry ? '2026-12-14' : '2026-12-02';
 const contact = 'tostreamentry@gmail.com';
 ---
 <Base title={pageTitle('Quyền riêng tư')} description="Website và ứng dụng Kinh Tạng Pāli thu thập dữ liệu gì, lưu ở đâu và bạn kiểm soát thế nào. Privacy policy in English.">
@@ -52,6 +60,29 @@ const contact = 'tostreamentry@gmail.com';
       Google xử lý dữ liệu theo <a href="https://policies.google.com/privacy" rel="noopener noreferrer">chính sách của Google</a>.
       Bạn có thể chặn bằng trình chặn theo dõi của trình duyệt.
     </p>
+
+    {telemetry && <>
+      <section class="section-heading" aria-labelledby="privacy-usage">
+        <h2 id="privacy-usage">Thống kê sử dụng ẩn danh (tùy chọn, mặc định tắt)</h2>
+      </section>
+      <p>
+        Chỉ khi bạn bật bên dưới, website và ứng dụng gửi một số sự kiện đã mã hóa đến máy chủ thống kê riêng của dự án
+        (chạy trên Cloudflare Workers, không phải Google). Mỗi sự kiện gồm: mã cài đặt ngẫu nhiên do thiết bị tạo, mã
+        phiên ngẫu nhiên, loại sự kiện (lần mở đầu tiên, bắt đầu và kết thúc phiên kèm thời lượng, ngày có hoạt động,
+        đã tìm kiếm trên website, đã phát audio), thời điểm theo giờ UTC, ngôn ngữ, cỡ màn hình theo ba nhóm và, trong ứng
+        dụng, phiên bản ứng dụng, phiên bản hệ điều hành và loại thiết bị (điện thoại hay máy tính bảng).
+        Không gửi nội dung bạn đọc, từ khóa tìm kiếm, địa chỉ trang, mã bài kinh, tên bản audio, tên thiết bị, mã quảng
+        cáo hay mã phần cứng.
+      </p>
+      <p>
+        Máy chủ không lưu địa chỉ IP hay user agent dạng thô; chỉ giữ quốc gia ước lượng từ yêu cầu. Sự kiện thô được giữ
+        khoảng 90 ngày, ngày có hoạt động khoảng 120 ngày. Tắt công tắc sẽ xóa ngay mã cài đặt và các sự kiện chưa gửi
+        trên thiết bị và dừng việc gửi. Vì mã đó không còn, chúng tôi không thể nhận ra dữ liệu đã gửi là của bạn để xóa
+        riêng; dữ liệu ấy tự hết hạn. Nếu trình duyệt gửi Do Not Track hoặc Global Privacy Control, thống kê này luôn tắt.
+        Công tắc này không điều khiển Google Analytics ở mục trên.
+      </p>
+      <TelemetryConsent lang="vi" />
+    </>}
 
     <section class="section-heading" aria-labelledby="privacy-hosting">
       <h2 id="privacy-hosting">Máy chủ phục vụ nội dung</h2>
@@ -94,6 +125,23 @@ const contact = 'tostreamentry@gmail.com';
         or used for advertising. Google processes this data under
         <a href="https://policies.google.com/privacy" rel="noopener noreferrer">its privacy policy</a>.
       </p>
+      {telemetry && <>
+        <p>
+          <strong>Anonymous usage statistics (optional, off by default).</strong> Only if you turn this on below, the
+          website and the app send a few encrypted events to the project’s own statistics server (running on Cloudflare
+          Workers, not Google). Each event has a random install id made on your device, a random session id, the kind of
+          event (first open, session start and end with its length, day of activity, searched on the website, played audio),
+          a UTC time, your language, a three-way screen size and, in the app, the app version, the operating system
+          version and the device type (phone or tablet). It never includes what you read, search terms, page addresses,
+          passage ids, audio titles, device names, advertising ids or hardware ids. The server does not store IP addresses or raw user agents; it keeps only an
+          approximate country taken from the request. Raw events are kept for about 90 days and activity days for about
+          120. Turning it off immediately deletes the install id and unsent events on your device and stops sending;
+          because that id is gone we cannot recognize the data already sent as yours, so it simply expires. If your
+          browser sends Do Not Track or Global Privacy Control, these statistics stay off. This switch does not control
+          Google Analytics, described above.
+        </p>
+        <TelemetryConsent lang="en" />
+      </>}
       <p>
         <strong>Hosting.</strong> Pages are served by GitHub Pages and audio files by Cloudflare R2. Like
         any web server they receive your IP address and request details to deliver content and may keep
