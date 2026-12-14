@@ -186,6 +186,27 @@ try {
     await context.close();
   });
 
+  await check('opting out in one tab stops every other open tab of the browser', async () => {
+    const context = await browser.newContext();
+    const net = track(context);
+    const a = await context.newPage();
+    await a.goto(`${origin}/privacy.html`);
+    await a.locator('[data-telemetry-toggle]').click();
+    await until(() => net.captured.length >= 1, 'opt-in send');
+    const b = await context.newPage();
+    await b.goto(`${origin}/a.html`);
+    await until(async () => (await storageKeys(b)).some(key => key.endsWith(':web-session')), 'second tab to join');
+    await a.locator('[data-telemetry-toggle]').click();
+    await until(async () => (await storageKeys(b)).every(key => key.endsWith(':disabled')), 'second tab to stand down');
+    const before = net.captured.length;
+    await b.dispatchEvent('#player', 'play');
+    await b.evaluate(() => { window.dispatchEvent(new Event('pagehide')); document.dispatchEvent(new Event('visibilitychange')); });
+    await b.waitForTimeout(1200);
+    assert.equal(net.captured.length, before);
+    assert.deepEqual((await storageKeys(b)).filter(key => !key.endsWith(':disabled')), []);
+    await context.close();
+  });
+
   await check('consent survives a reload and the same install id is reused; a failed send is retried with the same event ids', async () => {
     const context = await browser.newContext();
     let calls = 0;

@@ -194,6 +194,9 @@ không phải bảo đảm chỉ mất tối đa 5 giây tiến độ sau mọi 
   AES-GCM dùng `@noble/ciphers` vì Hermes không có WebCrypto; số ngẫu nhiên lấy từ `expo-crypto`
   (module native, cần dựng lại binary). Chưa thử trên thiết bị thật. Khi cập nhật form
   App Privacy / Data safety, khai báo mã cài đặt ngẫu nhiên và sự kiện tương tác sản phẩm.
+  Cấu hình website (`PUBLIC_TELEMETRY_*`) và app cùng lúc: trang quyền riêng tư chỉ có phần mô tả
+  khi bản dựng website có cấu hình. Mã cài đặt nằm trong cơ sở dữ liệu tiến độ nên đi theo bản sao lưu
+  của hệ điều hành; khôi phục sang máy khác có thể làm hai máy dùng chung một mã.
 
 ### Sao lưu thủ công
 

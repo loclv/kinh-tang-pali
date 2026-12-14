@@ -150,3 +150,34 @@ test('clearing forgets the session so a later opt-in starts clean', () => {
   session.clear();
   assert.equal(storage.get(key), null);
 });
+
+test('hiding an idle tab remembers the last activity, not the moment it was hidden', async () => {
+  const storage = new MemoryStorage();
+  const clock = new FakeClock();
+  const first = page(storage, clock);
+  first.session.begin();
+  const activeAt = clock.now();
+  clock.advance(20 * 60_000);
+  first.session.hide();
+  assert.equal(JSON.parse(storage.get(key)!).lastSeen, activeAt);
+  first.session.markActive();
+  first.session.hide();
+  assert.equal(JSON.parse(storage.get(key)!).lastSeen, clock.now());
+});
+
+test('a session whose last activity is older than the 7 day prune window is dropped without a session_end', async () => {
+  const storage = new MemoryStorage();
+  const clock = new FakeClock();
+  const first = page(storage, clock);
+  first.session.begin();
+  first.session.hide();
+  await drain(first.client);
+  clock.advance(8 * 24 * 3600_000);
+  const next = page(storage, clock);
+  next.session.begin();
+  await drain(next.client);
+  const events = await uniqueEvents(next.net.sent);
+  assert.equal(events.filter(event => event.name === 'session_end').length, 0);
+  assert.equal(events.filter(event => event.name === 'telemetry_queue_loss').length, 0);
+  assert.equal(events.filter(event => event.name === 'session_start').length, 1);
+});

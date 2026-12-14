@@ -20,7 +20,7 @@ export function TelemetrySettings({ telemetry, onOpenPrivacy }: { telemetry: Tel
   };
   return <Section title={t('settings.usageStats')}>
     <Text style={ui.small}>{t('settings.usageStatsSummary')}</Text>
-    <Pressable accessibilityRole="switch" accessibilityLabel={t('settings.usageStatsToggle')}
+    <Pressable accessibilityRole="switch" accessibilityLabel={t('settings.usageStatsToggle')} accessibilityHint={t('settings.usageStatsSummary')}
       accessibilityState={{ checked: enabled }} onPress={toggle}
       style={({ pressed }) => [styles.row, enabled && styles.rowOn, pressed && ui.pressed]}>
       <Text style={[ui.body, styles.label]}>{t('settings.usageStatsToggle')}</Text>

@@ -19,8 +19,8 @@ import TelemetryConsent from '../components/TelemetryConsent.astro';
 import { pageTitle } from '../lib/seo';
 import { siteTelemetryConfig } from '../lib/telemetry/site';
 
-// The usage-statistics section exists only in builds that carry a telemetry configuration (PUBLIC_TELEMETRY_*), so the
-// text always matches what the deployed site and app can actually do. Without it the page is exactly as before.
+// The usage-statistics section exists only in site builds that carry a telemetry configuration (PUBLIC_TELEMETRY_*).
+// Configure the site and the app (EXPO_PUBLIC_TELEMETRY_*) together, or the app would send without this disclosure.
 const telemetry = siteTelemetryConfig !== null;
 const updated = telemetry ? '2026-12-14' : '2026-12-02';
 const contact = 'tostreamentry@gmail.com';
@@ -66,10 +66,10 @@ const contact = 'tostreamentry@gmail.com';
         <h2 id="privacy-usage">Thống kê sử dụng ẩn danh (tùy chọn, mặc định tắt)</h2>
       </section>
       <p>
-        Chỉ khi bạn bật bên dưới, website và ứng dụng gửi một số sự kiện đã mã hóa đến máy chủ thống kê riêng của dự án
+        Chỉ khi bạn bật, website (công tắc bên dưới) và ứng dụng (công tắc riêng trong Cài đặt của ứng dụng) gửi một số sự kiện đã mã hóa đến máy chủ thống kê riêng của dự án
         (chạy trên Cloudflare Workers, không phải Google). Mỗi sự kiện gồm: mã cài đặt ngẫu nhiên do thiết bị tạo, mã
         phiên ngẫu nhiên, loại sự kiện (lần mở đầu tiên, bắt đầu và kết thúc phiên kèm thời lượng, ngày có hoạt động,
-        đã tìm kiếm trên website, đã phát audio), thời điểm theo giờ UTC, ngôn ngữ, cỡ màn hình theo ba nhóm và, trong ứng
+        đã tìm kiếm trên website, đã phát audio, và một sự kiện đếm số sự kiện bị mất khi hàng đợi đầy), thời điểm theo giờ UTC, ngôn ngữ, cỡ màn hình theo ba nhóm và, trong ứng
         dụng, phiên bản ứng dụng, phiên bản hệ điều hành và loại thiết bị (điện thoại hay máy tính bảng).
         Không gửi nội dung bạn đọc, từ khóa tìm kiếm, địa chỉ trang, mã bài kinh, tên bản audio, tên thiết bị, mã quảng
         cáo hay mã phần cứng.
@@ -127,10 +127,10 @@ const contact = 'tostreamentry@gmail.com';
       </p>
       {telemetry && <>
         <p>
-          <strong>Anonymous usage statistics (optional, off by default).</strong> Only if you turn this on below, the
+          <strong>Anonymous usage statistics (optional, off by default).</strong> Only if you turn it on (the switch below for the website, and a separate switch in the app’s Settings), the
           website and the app send a few encrypted events to the project’s own statistics server (running on Cloudflare
           Workers, not Google). Each event has a random install id made on your device, a random session id, the kind of
-          event (first open, session start and end with its length, day of activity, searched on the website, played audio),
+          event (first open, session start and end with its length, day of activity, searched on the website, played audio, and a count of events lost when the queue is full),
           a UTC time, your language, a three-way screen size and, in the app, the app version, the operating system
           version and the device type (phone or tablet). It never includes what you read, search terms, page addresses,
           passage ids, audio titles, device names, advertising ids or hardware ids. The server does not store IP addresses or raw user agents; it keeps only an

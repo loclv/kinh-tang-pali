@@ -51,7 +51,11 @@ export class WebSession {
   private read(): Stored | null {
     try { return parse(this.storage.get(this.key)); } catch { return null; }
   }
-  private write(lastSeen = this.now()) {
+  /** When the reader last did something. Only this, not the wall clock, is remembered as "last seen". */
+  private activityAt = 0;
+  markActive() { this.activityAt = this.now(); }
+
+  private write(lastSeen = this.activityAt) {
     const session = this.client.currentSession();
     if (!session) return;
     try {
@@ -64,12 +68,15 @@ export class WebSession {
     return state !== null && this.now() - state.lastSeen <= this.idleMs && state.lastSeen <= this.now() + 5 * 60 * 1000;
   }
   private closeStale(state: Stored) {
+    // The client prunes events older than 7 days; a session that old has no honest end time worth sending.
+    if (this.now() - state.lastSeen > 6 * 24 * 3600 * 1000) return;
     this.client.track('session_end', { duration_seconds: Math.max(0, Math.round((state.lastSeen - state.startedAt) / 1000)) },
       { sessionId: state.id, occurredAt: state.lastSeen });
   }
 
   /** Page load, or the moment consent is given. */
   begin() {
+    this.markActive();
     const state = this.read();
     if (this.fresh(state)) {
       this.client.foreground({ session: state.id, startedAt: state.startedAt, activeDay: state.day });
@@ -84,6 +91,7 @@ export class WebSession {
 
   /** Activity: tab becomes visible, a periodic tick while visible. */
   touch() {
+    this.markActive();
     const current = this.client.currentSession();
     if (!current) { this.begin(); return; }
     const state = this.read();

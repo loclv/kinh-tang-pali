@@ -58,10 +58,13 @@ export interface StartOptions {
 
 const CONSENT = 'consent';
 
+/** Where the opt-in is stored; adapters watch it to follow a change made in another tab. */
+export const consentStorageKey = (app: string, environment: TelemetryEnvironment) => `telemetry:v1:${app}:${environment}:${CONSENT}`;
+
 export function startTelemetry(options: StartOptions): TelemetryHandle {
   const { config } = options;
   if (!config) return NO_TELEMETRY;
-  const consentKey = `telemetry:v1:${options.app}:${options.environment}:${CONSENT}`;
+  const consentKey = consentStorageKey(options.app, options.environment);
   const blocked = options.blocked === true;
   let consented = false;
   try {

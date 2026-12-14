@@ -6,7 +6,7 @@
 import { isCompanionUserAgent } from '../native/protocol';
 import type { Storage } from './client';
 import type { TelemetryConfig, TelemetryEnvironment } from './config';
-import { NO_TELEMETRY, startTelemetry, type Lifecycle, type TelemetryHandle } from './controller';
+import { NO_TELEMETRY, consentStorageKey, startTelemetry, type Lifecycle, type TelemetryHandle } from './controller';
 import { SESSION_KEY_SUFFIX, WebSession } from './web-session';
 
 /** Platforms are kept apart on purpose: the Expo app reports its own bundle id. */
@@ -21,8 +21,8 @@ const storage: Storage = {
 };
 
 /** Do Not Track or Global Privacy Control. */
-export function privacySignal(nav: Pick<Navigator, 'doNotTrack'> & { globalPrivacyControl?: boolean }): boolean {
-  return nav.doNotTrack === '1' || nav.globalPrivacyControl === true;
+export function privacySignal(nav: Pick<Navigator, 'doNotTrack'> & { globalPrivacyControl?: boolean; msDoNotTrack?: string }): boolean {
+  return nav.doNotTrack === '1' || nav.msDoNotTrack === '1' || nav.globalPrivacyControl === true;
 }
 
 function webLifecycle(session: WebSession): Lifecycle {
@@ -38,9 +38,14 @@ function webLifecycle(session: WebSession): Lifecycle {
     if (midnight !== undefined) clearTimeout(midnight);
     midnight = setTimeout(() => { session.rollover(); scheduleMidnight(); }, DAY_MS - (Date.now() % DAY_MS) + 100);
   };
+  // The tick only counts as activity if the reader did something since the last one: a forgotten visible tab must
+  // not keep a session open for ever.
+  let active = false;
+  const markActive = () => { active = true; session.markActive(); };
+  const activity = ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const;
   const startTimers = () => {
     stopTimers();
-    tick = setInterval(() => session.touch(), TICK_MS);
+    tick = setInterval(() => { if (active) { active = false; session.touch(); } }, TICK_MS);
     scheduleMidnight();
   };
   const onVisibility = () => {
@@ -54,12 +59,14 @@ function webLifecycle(session: WebSession): Lifecycle {
       document.addEventListener('visibilitychange', onVisibility);
       window.addEventListener('pagehide', onPageHide);
       window.addEventListener('pageshow', onPageShow);
+      for (const name of activity) window.addEventListener(name, markActive, { capture: true, passive: true });
       if (visible()) { session.begin(); startTimers(); }
     },
     stop() {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
+      for (const name of activity) window.removeEventListener(name, markActive, { capture: true });
       stopTimers();
       session.clear();
     },
@@ -82,7 +89,7 @@ export function startWebTelemetry({ config, environment }: WebTelemetryOptions):
   } catch { return NO_TELEMETRY; }
   const language = /^[a-z]{2,3}/i.exec(navigator.language || '')?.[0].toLowerCase();
   const width = window.innerWidth;
-  return startTelemetry({
+  const handle = startTelemetry({
     config, storage, app: WEB_TELEMETRY_APP, environment, platform: 'web',
     metadata: { locale: language, screen: width < 640 ? 'compact' : width < 1024 ? 'medium' : 'large' },
     blocked: privacySignal(navigator as Navigator & { globalPrivacyControl?: boolean }),
@@ -90,4 +97,15 @@ export function startWebTelemetry({ config, environment }: WebTelemetryOptions):
       client, storage, `telemetry:v1:${WEB_TELEMETRY_APP}:${environment}:${SESSION_KEY_SUFFIX}`,
     )),
   });
+  // Opting out in one tab must stop every other open tab of this browser: consent is shared, their memory is not.
+  if (handle.available) {
+    const consentKey = consentStorageKey(WEB_TELEMETRY_APP, environment);
+    window.addEventListener('storage', event => {
+      if (event.storageArea !== localStorage || (event.key !== null && event.key !== consentKey)) return;
+      let consent: string | null = null;
+      try { consent = localStorage.getItem(consentKey); } catch { /* treat as withdrawn */ }
+      if (consent !== '1' && handle.isEnabled()) handle.setEnabled(false);
+    });
+  }
+  return handle;
 }
