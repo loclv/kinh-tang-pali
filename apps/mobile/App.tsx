@@ -22,6 +22,8 @@ import { NavigationRequests } from './src/navigation-requests';
 import { Button, clock, dateLabel, EmptyState, Icon, IconButton, InfoRow, ProgressBar, Section, ui, type IconName } from './src/ui';
 import { colors } from './src/theme';
 import { LanguageProvider, useLanguage } from './src/LanguageProvider';
+import { TelemetrySettings } from './src/TelemetrySettings';
+import { useTelemetry } from './src/useTelemetry';
 import { formatNumber, translateError } from './src/localization';
 import identity from './app-identity.json';
 
@@ -85,6 +87,9 @@ function Companion({ store }: { store: ProgressStore }) {
   const backupOperation = useRef(false);
   const sequence = useRef(0);
   const playback = usePlayback(store);
+  const telemetry = useTelemetry(store);
+  // Only the fact that audio played is counted, never which track.
+  useEffect(() => { if (playback.status.playing) telemetry.feature('audio_play'); }, [playback.status.playing, telemetry]);
   const offlineDatabase = useOfflineTextDatabase();
   useEffect(() => {
     let active = true;
@@ -464,6 +469,7 @@ function Companion({ store }: { store: ProgressStore }) {
             <InfoRow icon="phone-portrait-outline">{t('settings.progressLocal')}</InfoRow>
             <Button secondary icon="open-outline" accessibilityLabel={t('settings.sources')} onPress={() => { setSettingsVisible(false); void Linking.openURL(new URL('credits/', SITE_URL).href); }}>{t('settings.sources')}</Button>
           </Section>
+          <TelemetrySettings telemetry={telemetry} onOpenPrivacy={() => { setSettingsVisible(false); void Linking.openURL(new URL('privacy/', SITE_URL).href); }} />
           <Text style={ui.small}>{t('app.name')} · {identity.version}</Text>
         </ScrollView>
       </SafeAreaView>

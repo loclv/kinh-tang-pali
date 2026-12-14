@@ -130,6 +130,20 @@ export class ProgressStore {
     this.backend.put('preference', 'auto-next', JSON.stringify(enabled), this.now());
   }
 
+  /** Opaque local text records for modules that must never be backed up or exported (anonymous usage statistics).
+   * Callers namespace their own keys; these records are not part of `exportSnapshot`. */
+  getPreferenceText(key: string): string | null {
+    return this.backend.get('preference', key);
+  }
+
+  setPreferenceText(key: string, value: string): void {
+    this.backend.put('preference', key, value, this.now());
+  }
+
+  removePreferenceText(key: string): void {
+    this.backend.delete('preference', key);
+  }
+
   private key(pageUrl: string) {
     try { return normalizePageUrl(pageUrl); }
     catch (cause) { throw new ProgressStorageError('Địa chỉ bài đọc không hợp lệ.', { cause }); }

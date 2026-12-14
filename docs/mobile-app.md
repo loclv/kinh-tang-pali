@@ -187,6 +187,13 @@ không phải bảo đảm chỉ mất tối đa 5 giây tiến độ sau mọi 
 - MP3 và ảnh minh họa không nằm trong gói. Audio cần mạng; reader ngoại tuyến
   không tải website hay gửi analytics.
 - App không xin quyền microphone. Nó chỉ phát audio hiện có.
+- Thống kê sử dụng ẩn danh là tùy chọn và mặc định tắt; công tắc nằm ở Cài đặt của app
+  (`apps/mobile/src/telemetry*.ts`, dùng chung `src/lib/telemetry/`). Chỉ bản dựng có
+  `EXPO_PUBLIC_TELEMETRY_ENDPOINT` và `EXPO_PUBLIC_TELEMETRY_KEY` (đặt trong biến môi trường
+  EAS; đây là khóa client công khai, không phải secret của dịch vụ) mới hiện công tắc. Mã hóa
+  AES-GCM dùng `@noble/ciphers` vì Hermes không có WebCrypto; số ngẫu nhiên lấy từ `expo-crypto`
+  (module native, cần dựng lại binary). Chưa thử trên thiết bị thật. Khi cập nhật form
+  App Privacy / Data safety, khai báo mã cài đặt ngẫu nhiên và sự kiện tương tác sản phẩm.
 
 ### Sao lưu thủ công
 
