@@ -13,6 +13,14 @@ test('trusted website sutta links resolve to the canonical route and drop fragme
     `${siteUrl}sutta/kn/dhp1/`);
 });
 
+test('root-based sites and malformed route bases resolve safely', () => {
+  const root = 'https://streamentry.github.io/';
+  assert.equal(resolveReadingAppLink(`${root}sutta/mn/mn1/`, root, 'kinhtangpali'), `${root}sutta/mn/mn1/`);
+  assert.equal(resolveReadingAppLink(`${siteUrl}about/`, siteUrl, 'kinhtangpali'), null);
+  assert.equal(resolveReadingAppLink('not a URL', 'not a site URL', 'kinhtangpali'), null);
+  assert.equal(resolveReadingAppLink('kinhtangpali://sutta/mn/mn1/', siteUrl, 'bad scheme'), null);
+});
+
 test('other hosts, schemes, collections, and malformed IDs are ignored', () => {
   for (const value of [
     'kinhtangpali-preview://sutta/xx/mn1',

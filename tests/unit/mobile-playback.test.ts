@@ -5,7 +5,7 @@ import { PlaybackController, type PlayerEvent, type PlayerPort } from '../../app
 import { ProgressStore } from '../../apps/mobile/src/storage-core';
 import { playlistEvent } from '../../apps/mobile/src/playlist-clock';
 import type { AudioPart } from '../../src/lib/audio/types';
-import { trackKey } from '../../src/lib/native/protocol';
+import { trackKey, type NativeTrack } from '../../src/lib/native/protocol';
 import { MemoryBackend, track } from '../helpers/mobile';
 
 class FakePlayer implements PlayerPort {
@@ -18,10 +18,14 @@ class FakePlayer implements PlayerPort {
   disposed = false;
   deferSeek = false;
   staleSeekStatus = false;
+  throwPlay = false;
+  throwPause = false;
+  throwRate = false;
+  throwLockScreen = false;
   finishSeek: (() => void) | null = null;
   emit(patch: Partial<PlayerEvent>) { this.state = { ...this.state, ...patch }; this.callback?.(this.state); }
-  play() { this.playCalls++; this.emit({ playing: true }); }
-  pause() { this.emit({ playing: false }); }
+  play() { if (this.throwPlay) throw new Error('Native play failed'); this.playCalls++; this.emit({ playing: true }); }
+  pause() { if (this.throwPause) throw new Error('Native pause failed'); this.emit({ playing: false }); }
   seekTo(seconds: number) {
     this.seekCalls.push(seconds);
     if (this.deferSeek) return new Promise<void>(resolve => {
@@ -30,8 +34,8 @@ class FakePlayer implements PlayerPort {
     if (!this.staleSeekStatus) this.state.currentTime = seconds;
     return Promise.resolve();
   }
-  setRate(rate: number) { this.rateCalls.push(rate); }
-  setLockScreen() {}
+  setRate(rate: number) { if (this.throwRate) throw new Error('Native rate failed'); this.rateCalls.push(rate); }
+  setLockScreen() { if (this.throwLockScreen) throw new Error('Lock screen failed'); }
   subscribe(callback: (event: PlayerEvent) => void) {
     this.callback = callback; this.lateCallback = callback;
     return () => { this.callback = null; };
@@ -39,9 +43,9 @@ class FakePlayer implements PlayerPort {
   getStatus() { return this.state; }
   dispose() { this.disposed = true; }
 }
-function harness(nativeMultipart = false, now: () => number = Date.now) {
+function harness(nativeMultipart = false, now: () => number = Date.now, storeOverride?: ProgressStore) {
   const backend = new MemoryBackend();
-  const store = new ProgressStore(backend, now);
+  const store = storeOverride ?? new ProgressStore(backend, now);
   const players: FakePlayer[] = [];
   const urls: string[] = [];
   const queues: (AudioPart[] | undefined)[] = [];
@@ -52,7 +56,154 @@ function harness(nativeMultipart = false, now: () => number = Date.now) {
   }, now);
   return { store, backend, players, urls, queues, controller };
 }
+
+class ThrowingReadStore extends ProgressStore {
+  constructor(private failingUid: string) { super(new MemoryBackend()); }
+  override getListening(item: NativeTrack) {
+    if (item.uid === this.failingUid) throw new Error('Listening storage unavailable');
+    return super.getListening(item);
+  }
+}
+
+test('native playlist clocks normalize nonfinite times and error shapes', () => {
+  const parts: AudioPart[] = [
+    { url: 'https://audio.example.org/part-1.mp3', duration_seconds: 10 },
+    { url: 'https://audio.example.org/part-2.mp3', duration_seconds: 20 },
+  ];
+  const sample = { currentIndex: 0, currentTime: Number.NaN, isLoaded: true, playing: false,
+    isBuffering: false, didJustFinish: false };
+  assert.deepEqual(playlistEvent(parts, { ...sample, error: 'offline' }), {
+    currentTime: 0, duration: 30, isLoaded: true, playing: false, isBuffering: false, didJustFinish: false, error: 'offline',
+  });
+  assert.equal(playlistEvent(parts, { ...sample, error: { message: 502 } }).error, '502');
+  assert.equal(playlistEvent(parts, { ...sample, error: { code: 502 } }).error, null);
+  assert.equal(playlistEvent(parts, { ...sample, error: 502 }).error, null);
+  assert.equal(playlistEvent(parts, { ...sample, currentIndex: 9, currentTime: 1 }).currentTime, 11);
+});
+
+test('invalid playback inputs and unreadable saved progress fail closed', t => {
+  const invalid = harness(); t.after(invalid.controller.dispose);
+  invalid.controller.playTrack({} as NativeTrack);
+  assert.match(invalid.controller.getSnapshot().status.error ?? '', /không hợp lệ/);
+  invalid.controller.playTrack(track(), Number.NaN);
+  assert.match(invalid.controller.getSnapshot().status.error ?? '', /Vị trí phát không hợp lệ/);
+
+  const store = new ThrowingReadStore('mn1');
+  const unreadable = harness(false, Date.now, store); t.after(unreadable.controller.dispose);
+  unreadable.controller.playTrack(track('mn1'));
+  assert.equal(unreadable.players.length, 0);
+  assert.match(unreadable.controller.getSnapshot().status.error ?? '', /vị trí nghe đã lưu/);
+});
+
+test('corrupt and unwritable auto-next preferences remain explicit and recoverable', t => {
+  const corruptBackend = new MemoryBackend();
+  corruptBackend.put('preference', 'auto-next', '{broken', 1);
+  const corruptController = new PlaybackController(new ProgressStore(corruptBackend), {
+    prepare: async () => {}, createPlayer: () => new FakePlayer(),
+  });
+  t.after(corruptController.dispose);
+  assert.equal(corruptController.getSnapshot().status.autoNext, true);
+  assert.match(corruptController.getSnapshot().status.preferenceError ?? '', /Tạm thời đang bật/);
+
+  const unwritable = harness(); t.after(unwritable.controller.dispose);
+  unwritable.backend.failKey = 'auto-next';
+  unwritable.controller.setAutoNext(false);
+  assert.equal(unwritable.controller.getSnapshot().status.autoNext, false);
+  assert.match(unwritable.controller.getSnapshot().status.preferenceError ?? '', /đóng ứng dụng/);
+});
+
+test('playback subscribers can be removed and native cleanup errors do not leak players', async t => {
+  const { controller, players } = harness(); t.after(controller.dispose);
+  let notifications = 0;
+  const unsubscribe = controller.subscribe(() => { notifications++; });
+  controller.setAutoNext(false);
+  assert.equal(notifications, 1);
+  unsubscribe();
+  controller.setAutoNext(true);
+  assert.equal(notifications, 1);
+
+  controller.playTrack(track()); await load(players[0]);
+  players[0].throwLockScreen = true;
+  controller.stop();
+  assert.equal(players[0].disposed, true);
+  assert.equal(controller.getSnapshot().track, null);
+});
+
+test('replaying the current ready track updates its queue without recreating its player', async t => {
+  const { controller, players } = harness(); t.after(controller.dispose);
+  const current = track('mn1');
+  controller.playTrack(current); await load(players[0]);
+  const calls = players[0].playCalls;
+  controller.playTrack(current, undefined, [track('mn2')]);
+  assert.equal(players.length, 1);
+  assert.equal(controller.getSnapshot().status.queueRemaining, 1);
+  assert.equal(players[0].playCalls, calls + 1);
+});
+
+test('rate failures during an interruption or direct speed change release the player', async t => {
+  const resumed = harness(); t.after(resumed.controller.dispose);
+  resumed.controller.playTrack(track()); await load(resumed.players[0]);
+  resumed.controller.setRate(1.25);
+  resumed.players[0].emit({ playing: false, currentTime: 30 });
+  resumed.players[0].throwRate = true;
+  resumed.players[0].emit({ playing: true, currentTime: 31 });
+  assert.match(resumed.controller.getSnapshot().status.error ?? '', /Không phát được audio/);
+  assert.equal(resumed.players[0].disposed, true);
+
+  const direct = harness(); t.after(direct.controller.dispose);
+  direct.controller.playTrack(track()); await load(direct.players[0]);
+  direct.players[0].throwRate = true;
+  direct.controller.setRate(1.5);
+  assert.match(direct.controller.getSnapshot().status.error ?? '', /Không phát được audio/);
+  assert.equal(direct.players[0].disposed, true);
+});
+
+test('a failed saved-position lookup while moving to the previous track leaves playback intact', async t => {
+  const store = new ThrowingReadStore('mn1');
+  const { controller, players } = harness(false, Date.now, store); t.after(controller.dispose);
+  controller.playTrack(track('mn2'), undefined, [], [track('mn1')]); await load(players[0]);
+  assert.equal(controller.previousTrack(), false);
+  assert.match(controller.getSnapshot().status.error ?? '', /vị trí nghe đã lưu/);
+  assert.equal(controller.getSnapshot().track?.uid, 'mn2');
+});
+
+test('initial player loads time out and release the native player', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { controller, players } = harness(); t.after(controller.dispose);
+  controller.playTrack(track());
+  await setImmediate(); // Let native preparation settle while its player stays unloaded.
+  t.mock.timers.tick(30_000);
+  assert.match(controller.getSnapshot().status.error ?? '', /tải quá lâu/);
+  assert.equal(controller.getSnapshot().status.loading, false);
+  assert.equal(players[0].disposed, true);
+});
+
+test('unloaded buffering resumes with a valid sample and clears its timeout', async t => {
+  const { controller, players } = harness(); t.after(controller.dispose);
+  controller.playTrack(track()); await load(players[0]);
+  players[0].emit({ isLoaded: false, isBuffering: true, playing: false });
+  assert.equal(controller.getSnapshot().status.loading, true);
+  players[0].emit({ isLoaded: true, isBuffering: false, currentTime: 10, playing: true });
+  assert.equal(controller.getSnapshot().status.loading, false);
+  assert.equal(controller.getSnapshot().status.playing, true);
+});
 async function load(player: FakePlayer) { player.emit({ isLoaded: true }); await setImmediate(); }
+
+test('native playlist clock normalizes nonfinite times and error shapes', () => {
+  const parts: AudioPart[] = [
+    { url: 'https://audio.example.org/part-1.mp3', duration_seconds: 10 },
+    { url: 'https://audio.example.org/part-2.mp3', duration_seconds: 20 },
+  ];
+  const sample = { currentIndex: 0, currentTime: Number.NaN, isLoaded: true, playing: false,
+    isBuffering: false, didJustFinish: false };
+  assert.deepEqual(playlistEvent(parts, { ...sample, error: 'offline' }), {
+    currentTime: 0, duration: 30, isLoaded: true, playing: false, isBuffering: false, didJustFinish: false, error: 'offline',
+  });
+  assert.equal(playlistEvent(parts, { ...sample, error: { message: 502 } }).error, '502');
+  assert.equal(playlistEvent(parts, { ...sample, error: { code: 502 } }).error, null);
+  assert.equal(playlistEvent(parts, { ...sample, error: 502 }).error, null);
+  assert.equal(playlistEvent(parts, { ...sample, currentIndex: 9, currentTime: 1 }).currentTime, 11);
+});
 
 test('nothing auto-plays on startup; saved position survives zero-status hydration until seek completes', async t => {
   const { controller, store, players } = harness(); t.after(controller.dispose);

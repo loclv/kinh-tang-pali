@@ -111,6 +111,9 @@ jobs:
         run: npm run assets -- --check
       - name: Test progress and playback logic
         run: npm test
+      - name: Measure mobile core coverage
+        working-directory: .
+        run: npm run mobile:test:core:coverage
       - name: Test native screens and interactions with coverage
         run: npm run test:ui:coverage
       - name: Bundle iOS and Android

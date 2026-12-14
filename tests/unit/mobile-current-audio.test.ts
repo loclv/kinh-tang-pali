@@ -68,6 +68,17 @@ test('a live playlist outage falls back to the bundled same-version neighbors', 
   assert.ok(resolved.next.every(item => item.version.id === saved.version.id));
 });
 
+test('cached audio queues reject a mismatched UID, version, or missing current row', () => {
+  const saved = track('mn2');
+  const rows = [track('mn1'), saved, track('mn3')].map((item, index) => playlistItem(item, index + 1));
+  const live = { ...saved, version: { ...saved.version, url: 'https://audio.example.org/mn2-live.mp3' } };
+  assert.throws(() => cachedAudioPlaylist(saved, { ...live, uid: 'mn3' }, rows, siteUrl), /không khớp/);
+  assert.throws(() => cachedAudioPlaylist(saved, {
+    ...live, version: { ...live.version, id: 'children' as const, kind: 'explanation' as const },
+  }, rows, siteUrl), /không khớp/);
+  assert.throws(() => cachedAudioPlaylist(saved, live, rows.filter(item => item.uid !== saved.uid), siteUrl), /không khớp/);
+});
+
 test('playlist navigation stops at the first neighboring track without the selected version', async () => {
   const base = track('mn2');
   const selected = { ...base.version, id: 'children' as const, label: 'Trẻ em', kind: 'explanation' as const,
@@ -127,6 +138,11 @@ test('removed or malformed current metadata cannot replay a cached recording', a
   await assert.rejects(currentAudioTrack(track(), siteUrl, fetchJson({}, 404)), /chưa có/);
   await assert.rejects(currentAudioTrack(track(), siteUrl, fetchJson({ ...manifest(), uid: 'mn2' })), /không hợp lệ/);
   await assert.rejects(currentAudioTrack(track(), siteUrl, fetchJson({ ...manifest(), pagePath: 'https://example.org/mn1/' })), /không hợp lệ/);
+});
+
+test('a saved audio UID must agree with the trusted route', async () => {
+  const saved = { ...track('mn1'), pageUrl: `${siteUrl}sutta/mn/mn2/` };
+  await assert.rejects(currentAudioPlaylist(saved, siteUrl, fetchJson([])), /Không xác định được bài nghe/);
 });
 
 test('development origin is used for both metadata and returned reader URL', async () => {

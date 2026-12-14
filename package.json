@@ -13,6 +13,7 @@
     "mobile:start": "npm --prefix apps/mobile start",
     "mobile:check": "npm --prefix apps/mobile run typecheck",
     "mobile:test": "npm --prefix apps/mobile test",
+    "mobile:test:core:coverage": "c8 --reporter=text --include='apps/mobile/src/**/*.ts' --include='apps/mobile/src/**/*.tsx' node --experimental-test-isolation=none --import tsx --test tests/unit/mobile-*.test.ts",
     "mobile:database": "node --import tsx scripts/build-mobile-text-database.ts && python3 scripts/package-mobile-text-database.py && python3 apps/mobile/scripts/materialize-mobile-text-database.py --source .cache/mobile/offline-text-db --output apps/mobile/src/offline-data --registry apps/mobile/src/offline-database.generated.ts",
     "test:native-bridge": "node tests/browser/native-bridge.mjs",
     "check": "astro check",

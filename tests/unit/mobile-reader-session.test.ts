@@ -17,9 +17,13 @@ function harness(options: { requested?: ReadingPosition; timeout?: number } = {}
   const sent: NativeMessage[] = [];
   const saved: ReadingPosition[] = [];
   const errors: string[] = [];
-  const state = { active: true, broken: false, savesFail: false, reads: 0, audioStarts: 0, readyCount: 0, stored: reading() as ReadingPosition | null };
+  const state = { active: true, broken: false, savesFail: false, sendThrows: false,
+    reads: 0, audioStarts: 0, readyCount: 0, stored: reading() as ReadingPosition | null };
   const bridge = new ReaderSession(siteUrl, reading().pageUrl, {
-    send: message => { sent.push(message); },
+    send: message => {
+      if (state.sendThrows && message.type === 'capture') throw new Error('Native transport closed');
+      sent.push(message);
+    },
     getReading: () => { ++state.reads; if (state.broken) throw new Error('Corrupt record'); return state.stored; },
     saveReading: position => { if (state.savesFail) return false; saved.push(position); return true; },
     isActive: () => state.active,
@@ -75,6 +79,25 @@ test('a new reader can retry restore(null), but a retired session cannot replay 
   assert.deepEqual(h.sent.at(-1), { ...restore, sessionId: 'document-2' });
 });
 
+test('untrusted navigation is ignored without retiring the active reader', () => {
+  const h = harness(); h.bridge.receive(ready());
+  h.bridge.navigate('https://example.org/kinh-tang-pali/sutta/mn/mn2/');
+  assert.equal(h.bridge.connected, true);
+  assert.equal(h.bridge.isCurrentDocument(reading().pageUrl), true);
+  assert.equal(h.bridge.receive(progress()), true);
+});
+
+test('retired document IDs stay bounded across long reading histories', () => {
+  const h = harness(); h.bridge.receive(ready('document-0'));
+  for (let index = 1; index <= 65; index++) {
+    const uid = `mn${index}`;
+    h.bridge.navigate(reading(uid).pageUrl);
+    assert.equal(h.bridge.receive(ready(`document-${index}`, uid)), true);
+  }
+  // The oldest ID was evicted from the 64-entry stale-message guard.
+  assert.equal(h.bridge.receive(ready('document-0', 'mn65')), true);
+});
+
 test('failed hydration never sends restore(null), even for a bookmark or duplicate ready', async () => {
   const h = harness({ requested: { ...reading(), scrollRatio: 0.9 } });
   h.state.broken = true;
@@ -93,6 +116,13 @@ test('failed hydration never sends restore(null), even for a bookmark or duplica
   h.bridge.receive(ready('document-2'));
   assert.equal(h.sent[0]?.type, 'restore');
   assert.equal(h.bridge.receive(progress('document-2')), true);
+});
+
+test('capture returns false and clears its pending request when the native transport throws', async () => {
+  const h = harness();
+  h.bridge.receive(ready());
+  h.state.sendThrows = true;
+  assert.equal(await h.bridge.capture(), false);
 });
 
 test('old page messages and same-URL reloads cannot take over, while browser-history documents can reconnect', () => {

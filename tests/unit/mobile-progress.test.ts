@@ -25,6 +25,16 @@ test('app language preference persists locally and is not included in progress b
 
   backend.put('preference', 'app-language', '"fr"', 43);
   assert.equal(store.getAppLanguage(), null);
+  backend.put('preference', 'app-language', '{broken', 44);
+  assert.equal(store.getAppLanguage(), null);
+});
+
+test('invalid auto-next preferences and reading URLs fail with storage errors', () => {
+  const backend = new MemoryBackend();
+  const store = new ProgressStore(backend);
+  backend.put('preference', 'auto-next', '{broken', 1);
+  assert.throws(() => store.getAutoNext(), ProgressStorageError);
+  assert.throws(() => store.getReading('not a URL'), ProgressStorageError);
 });
 
 test('reading, bookmarks, audio variants and changed recordings remain independent', () => {
@@ -56,6 +66,28 @@ test('invalid progress is rejected and corrupt stored data is never silently dis
   assert.throws(() => store.getListening(track()), ProgressStorageError);
   assert.throws(() => store.saveListening({ track: track(), position: 0, duration: 120, rate: 1, completed: false }), ProgressStorageError);
   assert.equal(backend.get('listening', trackKey(track())), '{broken');
+});
+
+test('wrong stored record types and malformed bookmark URLs stay recoverable errors', () => {
+  const listeningBackend = new MemoryBackend();
+  listeningBackend.put('listening', trackKey(track()), 'null', 1);
+  assert.throws(() => new ProgressStore(listeningBackend).getListening(track()), ProgressStorageError);
+
+  const bookmarkBackend = new MemoryBackend();
+  bookmarkBackend.put('bookmark', 'bad', '"not a bookmark"', 1);
+  assert.throws(() => new ProgressStore(bookmarkBackend).getBookmarks(), ProgressStorageError);
+  bookmarkBackend.put('bookmark', 'bad', JSON.stringify({ pageUrl: 'not a URL', title: 'MN1', uid: 'mn1', updatedAt: 1 }), 1);
+  assert.throws(() => new ProgressStore(bookmarkBackend).getBookmarks(), ProgressStorageError);
+});
+
+test('page bookmarks need no reading position while reading bookmarks retain their anchor', () => {
+  const store = new ProgressStore(new MemoryBackend(), () => 10);
+  assert.equal(store.toggleBookmark({ url: reading().pageUrl, title: 'MN1', uid: 'mn1' }), true);
+  assert.equal(store.getBookmarks()[0].position, undefined);
+  assert.equal(store.toggleBookmark(reading('mn2')), true);
+  assert.equal(store.getBookmarks().find(item => item.uid === 'mn2')?.position?.segmentId, 'mn2:1.2');
+  assert.throws(() => store.toggleBookmark({ url: 'https://user:pass@example.org/mn3/', title: 'MN3', uid: 'mn3' }), ProgressStorageError);
+  assert.throws(() => store.toggleBookmark({ url: 'not a URL', title: 'MN3', uid: 'mn3' }), ProgressStorageError);
 });
 
 test('deferred listening writes keep their activity date and never replace a newer stored record', () => {

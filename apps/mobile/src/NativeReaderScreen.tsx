@@ -430,6 +430,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
   const layers = document.layers;
   return <View style={styles.reader}>
     <FlatList<CanonSegment> key={`${document.collection}/${document.uid}/${readerKey}`} ref={list}
+      testID="native-reader-segments"
       data={document.segments} keyExtractor={segment => segment.id} onScroll={onScroll} scrollEventThrottle={250}
       onViewableItemsChanged={onViewableItemsChanged} viewabilityConfig={viewabilityConfig}
       onScrollToIndexFailed={({ index }) => setTimeout(() => list.current?.scrollToIndex({ index, animated: false, viewPosition: 0.12 }), 100)}

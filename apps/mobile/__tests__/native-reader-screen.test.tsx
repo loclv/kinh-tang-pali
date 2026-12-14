@@ -1,9 +1,17 @@
 import React from 'react';
+import { Pressable, Text } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { LanguageProvider } from '../src/LanguageProvider';
+import { LanguageProvider, useLanguage } from '../src/LanguageProvider';
 import { NativeReaderScreen, type NativeReaderHandle } from '../src/NativeReaderScreen';
 import { OfflineTextDatabase } from '../src/offline-text-database';
 import { translate } from '../src/localization';
+
+function LanguageSwitch({ language }: { language: 'en' | 'vi' }) {
+  const { changeLanguage } = useLanguage();
+  return <Pressable accessibilityRole="button" accessibilityLabel={`Switch to ${language}`} onPress={() => changeLanguage(language)}>
+    <Text>{language}</Text>
+  </Pressable>;
+}
 
 test('English library rows and offline reading show the bundled English title and passage', async () => {
   const database = new OfflineTextDatabase();
@@ -79,6 +87,69 @@ test('reader switches between English, Pāli, and Vietnamese passages while the 
   expect(view.getByText(segment.vi!.trim())).toBeTruthy();
   expect(view.getByRole('button', { name: translate('en', 'reader.sizeUp') })).toBeTruthy();
   expect(view.getByText(translate('en', 'reader.openAudio'))).toBeTruthy();
+});
+
+test('switching language inside an open sutta changes the default layer and saves the visible position', async () => {
+  const database = new OfflineTextDatabase();
+  const document = await database.getDocument('mn', 'mn1');
+  const segment = document.segments.find(item => item.id === 'mn1:1.2')!;
+  const reader = React.createRef<NativeReaderHandle>();
+  const onReading = jest.fn(() => true);
+  const onPage = jest.fn();
+  const baseUrl = 'https://streamentry.github.io/kinh-tang-pali/';
+  const view = await render(
+    <LanguageProvider store={{ getAppLanguage: () => 'vi', setAppLanguage: () => {} } as never}>
+      <>
+        <LanguageSwitch language="en" />
+        <NativeReaderScreen ref={reader} active database={{ status: 'ready', database }} siteUrl={baseUrl}
+          getReading={() => null} onPage={onPage} onReading={onReading} onNavigation={jest.fn()} onAudio={jest.fn()} onError={jest.fn()} />
+      </>
+    </LanguageProvider>,
+  );
+  await fireEvent.press(view.getByRole('button', { name: /MN1 Kinh Pháp Môn Căn Bản/i }));
+  expect(view.getByRole('tab', { name: translate('vi', 'layer.vietnamese2026') }).props.accessibilityState.selected).toBe(true);
+
+  await fireEvent.press(view.getByRole('button', { name: 'Switch to en' }));
+  await waitFor(() => expect(view.getByRole('tab', { name: translate('en', 'layer.english') }).props.accessibilityState.selected).toBe(true));
+  expect(await view.findByText(segment.en!.trim())).toBeTruthy();
+  expect(onPage).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'The Root of All Things' }));
+
+  const list = view.getByTestId('native-reader-segments');
+  await act(async () => {
+    list.props.onScroll({ nativeEvent: {
+      contentOffset: { y: 100 }, contentSize: { height: 1_100 }, layoutMeasurement: { height: 600 },
+    } });
+    list.props.onViewableItemsChanged({ viewableItems: [{ item: segment, isViewable: true }] });
+  });
+  await waitFor(() => expect(onReading).toHaveBeenLastCalledWith(expect.objectContaining({
+    title: 'The Root of All Things', column: 'english', segmentId: segment.id, scrollRatio: 0.2,
+  })), { timeout: 1_500 });
+  await view.unmount();
+});
+
+test('invalid sutta links are recoverable and reload retries the current offline document', async () => {
+  const database = new OfflineTextDatabase();
+  const getDocument = jest.spyOn(database, 'getDocument');
+  const reader = React.createRef<NativeReaderHandle>();
+  const baseUrl = 'https://streamentry.github.io/kinh-tang-pali/';
+  const view = await render(
+    <LanguageProvider store={{ getAppLanguage: () => 'en', setAppLanguage: () => {} } as never}>
+      <NativeReaderScreen ref={reader} active database={{ status: 'ready', database }} siteUrl={baseUrl}
+        getReading={() => null} onPage={jest.fn()} onReading={() => true} onNavigation={jest.fn()} onAudio={jest.fn()} onError={jest.fn()} />
+    </LanguageProvider>,
+  );
+  await act(async () => {
+    expect(await reader.current!.navigate('https://example.org/sutta/mn/mn1/')).toBe(false);
+  });
+  expect(await view.findByText(translate('en', 'reader.couldNotOpen'))).toBeTruthy();
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'common.close') }));
+
+  await act(async () => { expect(await reader.current!.navigate(`${baseUrl}sutta/mn/mn1/`)).toBe(true); });
+  await waitFor(() => expect(getDocument).toHaveBeenCalledTimes(1));
+  await act(async () => { reader.current!.reload(); });
+  await waitFor(() => expect(getDocument).toHaveBeenCalledTimes(2));
+  expect(await view.findByText(/So I have heard/i)).toBeTruthy();
+  await view.unmount();
 });
 
 test('audio sheet uses bundled track metadata, expands version details, and starts the selected version', async () => {
@@ -159,6 +230,49 @@ test('missing website audio reports the online-only state without breaking the r
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'reader.openAudio') }));
   expect(await view.findByText(translate('en', 'reader.audioNotOnWebsite'))).toBeTruthy();
   expect(view.getByText(/So I have heard/)).toBeTruthy();
+});
+
+test('audio metadata failures remain visible and can be dismissed from the reader', async () => {
+  const database = new OfflineTextDatabase();
+  jest.spyOn(database, 'getAudioPlaylist').mockRejectedValue(new Error('Audio metadata unavailable'));
+  const view = await render(
+    <LanguageProvider store={{ getAppLanguage: () => 'en', setAppLanguage: () => {} } as never}>
+      <NativeReaderScreen active database={{ status: 'ready', database }} siteUrl="https://streamentry.github.io/kinh-tang-pali/"
+        getReading={() => null} onPage={jest.fn()} onReading={() => true} onNavigation={jest.fn()} onAudio={jest.fn()} onError={jest.fn()} />
+    </LanguageProvider>,
+  );
+  await fireEvent.press(view.getByRole('button', { name: /MN1 The Root of All Things/i }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'reader.openAudio') }));
+  expect(await view.findByRole('alert')).toHaveTextContent('Audio metadata unavailable');
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'common.close') }));
+  expect(view.queryByRole('alert')).toBeNull();
+  expect(view.getByText(/So I have heard/i)).toBeTruthy();
+  await view.unmount();
+});
+
+test('audio load failure after opening choices can be dismissed without leaving the sutta', async () => {
+  const database = new OfflineTextDatabase();
+  const playlist = await database.getAudioPlaylist('mn');
+  jest.spyOn(database, 'getAudioPlaylist')
+    .mockResolvedValueOnce(playlist)
+    .mockRejectedValueOnce(new Error('Audio metadata changed'));
+  const view = await render(
+    <LanguageProvider store={{ getAppLanguage: () => 'en', setAppLanguage: () => {} } as never}>
+      <NativeReaderScreen active database={{ status: 'ready', database }} siteUrl="https://streamentry.github.io/kinh-tang-pali/"
+        getReading={() => null} onPage={jest.fn()} onReading={() => true} onNavigation={jest.fn()} onAudio={jest.fn()} onError={jest.fn()} />
+    </LanguageProvider>,
+  );
+  await fireEvent.press(view.getByRole('button', { name: /MN1 The Root of All Things/i }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'reader.openAudio') }));
+  const version = playlist.find(item => item.uid === 'mn1')!.versions[0];
+  await fireEvent.press(await view.findByRole('button', {
+    name: translate('en', 'reader.playVersion', { version: version.label }),
+  }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'reader.closeAudioList') }));
+  expect(await view.findByRole('alert')).toHaveTextContent('Audio metadata changed');
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'common.close') }));
+  expect(view.getByText(/So I have heard/i)).toBeTruthy();
+  await view.unmount();
 });
 
 test('search database failure gives a readable error instead of an empty result list', async () => {
