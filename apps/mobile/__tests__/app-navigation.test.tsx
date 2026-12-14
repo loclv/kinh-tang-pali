@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, BackHandler, Linking } from 'react-native';
+import { Alert, BackHandler, Linking, Share } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import App from '../App';
 import { openProgressStore } from '../src/storage';
@@ -130,9 +130,32 @@ test('home resumes an English reading with the saved layer and offers a bookmark
   expect(view.getByRole('tab', { name: 'English' }).props.accessibilityState.selected).toBe(true);
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.bookmark') }));
   expect(mockStore.toggleBookmark).toHaveBeenCalledWith(expect.objectContaining({ uid: 'mn1' }));
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.shareSutta') }));
+  expect(share).toHaveBeenCalledWith({
+    title: 'The Root of All Things',
+    message: 'The Root of All Things\nhttps://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/',
+  });
+  share.mockRestore();
   await view.unmount();
 });
 
+
+test('share errors use a short localized message and keep the reader open', async () => {
+  const share = jest.spyOn(Share, 'share').mockRejectedValue(new Error('No share target'));
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.shareSutta') }));
+  await waitFor(() => expect(alert).toHaveBeenCalledWith(
+    translate('en', 'error.shareSutta'), translate('en', 'error.shareSuttaUnavailable'),
+  ));
+  expect(view.getByRole('header', { name: 'The Root of All Things' })).toBeTruthy();
+  await view.unmount();
+  share.mockRestore();
+  alert.mockRestore();
+});
 
 test('settings exports a progress snapshot and a cancelled import leaves it unchanged', async () => {
   const view = await render(<App />);

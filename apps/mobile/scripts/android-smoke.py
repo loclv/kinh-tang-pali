@@ -98,7 +98,7 @@ LANGUAGE_COPY = {
         "library_title": "Five Nikāyas", "library_search": "Search all sutta text",
         "search_placeholder": "Search Pāli, English, or Vietnamese", "clear_search": "Clear search",
         "middle_discourses": "Middle Discourses", "sutta_text": "SUTTA TEXT",
-        "sutta_title": "The Root of All Things", "reader_layer": "English", "english_content": "So I have heard.", "listen": "Listen",
+        "sutta_title": "The Root of All Things", "reader_layer": "English", "english_content": "So I have heard.", "listen": "Listen", "share_sutta": "Share this sutta",
         "next_track_title": "Heirs in the Teaching",
         "bookmarks": "Bookmarks", "recent": "Recent", "audio_header": "AUDIO", "play": "Play",
         "audio_mn2_title": "All the Defilements",
@@ -120,7 +120,7 @@ LANGUAGE_COPY = {
         "library_title": "Năm bộ Nikāya", "library_search": "Tìm trong toàn bộ kinh văn",
         "search_placeholder": "Tìm Pāli, English, Việt", "clear_search": "Xóa từ khóa", "middle_discourses": "Trung Bộ",
         "sutta_text": "KINH VĂN",
-        "sutta_title": "Kinh Pháp Môn Căn Bản", "reader_layer": "Việt 2026", "listen": "Nghe",
+        "sutta_title": "Kinh Pháp Môn Căn Bản", "reader_layer": "Việt 2026", "listen": "Nghe", "share_sutta": "Chia sẻ bài kinh",
         "next_track_title": "Kinh Thừa Tự Pháp",
         "bookmarks": "Dấu trang", "recent": "Gần đây", "audio_header": "BẢN NGHE", "play": "Phát",
         "audio_mn2_title": "Kinh Tất Cả Các Lậu Hoặc",
@@ -214,7 +214,7 @@ class Smoke:
             "status": "running",
             "checks": [],
             "emulator_recoveries": [],
-            "scope": "Offline read/search/bookmark checks, then online background audio auto-next from MN2 to MN3.",
+            "scope": "Offline read/search/bookmark/share checks" + (" only." if args.offline_only else ", then online background audio auto-next from MN2 to MN3."),
             "fresh_app_data_cleared": False,
         }
 
@@ -794,7 +794,8 @@ class Smoke:
         self.wait_for("17-final-home", "Đọc", "Cài đặt và sao lưu")
         self.assert_alive()
         self.exercise_english_ui()
-        self.exercise_background_auto_next()
+        if not self.args.offline_only:
+            self.exercise_background_auto_next()
 
     def exercise_english_ui(self):
         home = self.dump()[0]
@@ -826,6 +827,11 @@ class Smoke:
         library = self.wait_for_selected("17f-library-middle-discourses-en", "Middle Discourses")
         self.tap(library, "The Root of All Things")
         reader = self.wait_for("17g-reader-en", "The Root of All Things", "Passage mn1:")
+        self.tap(reader, self.copy("share_sutta"))
+        reader = self.dismiss_external_surface(
+            "17g1-reader-after-share", "The Root of All Things",
+            external_name="sutta-share-sheet", timeout=20,
+        )
         if find_label(reader, self.args.package, "Kinh Pháp Môn Căn Bản") is not None:
             raise SmokeFailure("The English reader showed a Vietnamese sutta title after changing language.")
         if find_label(reader, self.args.package, "Vietnamese 2026 · Published") is not None:
@@ -1016,6 +1022,7 @@ def main() -> int:
     parser.add_argument("--serial", help="ADB device serial; defaults to ANDROID_SERIAL or the only ready device")
     parser.add_argument("--adb", default="adb", help="ADB executable")
     parser.add_argument("--clear-app-data", action="store_true", help="Clear only the preview app's data before first launch")
+    parser.add_argument("--offline-only", action="store_true", help="Run offline screen, language, and share checks without streaming audio")
     parser.add_argument("--timeout", type=int, default=600, help="Overall interaction timeout in seconds (30–900); final diagnostics add at most about 45s")
     args = parser.parse_args()
     if not 30 <= args.timeout <= 900:

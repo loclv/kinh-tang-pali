@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, BackHandler, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, BackHandler, Image, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { File, Paths } from 'expo-file-system';
@@ -217,6 +217,15 @@ function Companion({ store }: { store: ProgressStore }) {
     }
     catch (error) { setStorageError({ kind: 'bookmark', message: translateError(language, error instanceof Error ? error.message : t('error.bookmarkSave')) }); }
   };
+  const shareSutta = async () => {
+    if (!page.uid || !isTrustedPageUrl(page.url, SITE_URL)) return;
+    const title = displayTitle(page.uid, page.title);
+    try {
+      await Share.share({ title, message: title + '\n' + normalizePageUrl(page.url) });
+    } catch {
+      Alert.alert(t('error.shareSutta'), t('error.shareSuttaUnavailable'));
+    }
+  };
   const playCurrentAudio = async (savedTrack: NativeTrack) => {
     if (backupOperation.current) return;
     cancelPendingAudio();
@@ -337,6 +346,7 @@ function Companion({ store }: { store: ProgressStore }) {
           {page.uid ? page.title : t('library.title')}
         </Text>
         {page.uid && <IconButton icon={bookmarked ? 'bookmark' : 'bookmark-outline'} label={bookmarked ? t('nav.removeBookmark') : t('nav.bookmark')} selected={bookmarked} onPress={bookmark} />}
+        {page.uid && <IconButton icon="share-outline" label={t('nav.shareSutta')} onPress={() => void shareSutta()} />}
         {page.uid && <IconButton icon="open-outline" label={t('nav.openBrowser')} onPress={() => void Linking.openURL(page.url)} />}
       </> : <>
         <Image source={require('./assets/icon.png')} style={styles.brand} accessibilityIgnoresInvertColors />
