@@ -2,25 +2,29 @@
 import Base from '../layouts/Base.astro';
 import { withBase } from '../lib/url';
 import appIdentity from '../../apps/mobile/app-identity.json';
+import BrandMark from '../components/BrandMark.astro';
 
 const storeUrls = appIdentity.storeUrls;
 ---
 <Base
   title="Tải ứng dụng Kinh Tạng Pāli"
   description="Đọc kinh ngoại tuyến trên iOS và Android. Audio cần Internet."
+  minimal
 >
   <main id="main-content" tabindex="-1" class="page app-download-page">
     <script is:inline src={withBase('scripts/app-download-platform.js')}></script>
     <section class="app-download-panel" aria-labelledby="app-download-title">
-      <p class="eyebrow">ỨNG DỤNG DI ĐỘNG</p>
+      <BrandMark class="app-download-mark" />
       <h1 id="app-download-title">Kinh Tạng Pāli</h1>
-      <p class="lede app-download-copy">Đọc kinh ngoại tuyến. Audio cần Internet.</p>
+      <p class="app-download-copy">Đọc ngoại tuyến · Nghe qua mạng</p>
       <div class="app-store-actions">
-        <a class="button primary app-store-link app-store-link--ios" href={storeUrls.ios}>
-          Tải trên App Store <span aria-hidden="true">↗</span>
+        <a class="button primary app-store-link app-store-link--ios" href={storeUrls.ios} aria-label="Tải Kinh Tạng Pāli trên App Store">
+          <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M16.37 12.22c.02 2.15 1.88 2.87 1.9 2.88-.02.05-.3 1.05-.98 2.08-.59.88-1.2 1.76-2.16 1.78-.94.02-1.25-.57-2.33-.57-1.08 0-1.42.55-2.31.59-.92.04-1.62-.95-2.21-1.83-1.2-1.78-2.12-5.03-.89-7.22a3.42 3.42 0 0 1 2.89-1.76c.9-.02 1.74.61 2.31.61.57 0 1.64-.75 2.77-.64.47.02 1.78.19 2.62 1.43-.07.04-1.57.92-1.61 2.65ZM14.55 6.9c.49-.59.82-1.4.73-2.22-.71.03-1.57.48-2.08 1.07-.45.52-.87 1.35-.76 2.15.79.06 1.62-.4 2.11-1Z" /></svg>
+          <span>Tải trên App Store</span>
         </a>
-        <a class="button primary app-store-link app-store-link--android" href={storeUrls.android}>
-          Tải trên Google Play <span aria-hidden="true">↗</span>
+        <a class="button primary app-store-link app-store-link--android" href={storeUrls.android} aria-label="Tải Kinh Tạng Pāli trên Google Play">
+          <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M4.5 3.38c-.3.18-.5.5-.5.95v15.34c0 .45.2.77.5.95L13.06 12 4.5 3.38Zm9.7 7.7L6.36 3.5l11.1 6.45-3.26 1.13Zm0 1.84 3.26 1.13-11.1 6.45 8.56-7.58Zm4.62-1.47-3.5-2.03-3.5 2.58 3.5 2.58 3.5-2.03c.88-.51.88-1.59 0-2.1Z" /></svg>
+          <span>Tải trên Google Play</span>
         </a>
       </div>
     </section>
