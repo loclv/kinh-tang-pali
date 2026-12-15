@@ -13,7 +13,7 @@ import {
   readerColumnOrder, readerLayerForLanguage,
 } from './offline-database-core';
 import { colors } from './theme';
-import { Button, clock, EmptyState, Icon, IconButton, InfoRow, ui, type IconName } from './ui';
+import { Button, clock, EmptyState, Icon, IconButton, InfoRow, pressFeedback, ui, type IconName } from './ui';
 import { useLanguage } from './LanguageProvider';
 import { formatNumber, localizeAudioVersionMetadata, translateError, type MessageKey } from './localization';
 
@@ -309,11 +309,10 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
   useEffect(() => () => { if (saveTimer.current) clearTimeout(saveTimer.current); }, []);
 
   const openAudioChoices = useCallback(async () => {
-    if (!data || !document) return;
     setAudioLoading(true);
     try {
-      const playlist = await data.getAudioPlaylist(document.collection);
-      const track = playlist.find(item => item.uid === document.uid);
+      const playlist = await data!.getAudioPlaylist(document!.collection);
+      const track = playlist.find(item => item.uid === document!.uid);
       if (!track?.versions.length) {
         setViewError('Bản audio của bài này chưa có trên website.');
         return;
@@ -325,18 +324,18 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       setViewError(error instanceof Error ? error.message : 'Không mở được danh sách audio.');
     } finally { setAudioLoading(false); }
   }, [data, document]);
+  const closeAudioChoices = useCallback(() => setAudioSheetVisible(false), []);
 
   const startAudio = useCallback(async (versionId: OfflineAudioTrack['versions'][number]['id']) => {
-    if (!data || !document) return;
     try {
-      const playlist = await data.getAudioPlaylist(document.collection);
-      const startIndex = playlist.findIndex(item => item.uid === document.uid);
+      const playlist = await data!.getAudioPlaylist(document!.collection);
+      const startIndex = playlist.findIndex(item => item.uid === document!.uid);
       const current = playlist[startIndex];
       const version = current?.versions.find(item => item.id === versionId);
       if (!current || !version) throw new Error('Bản audio đã chọn không còn trong danh sách.');
       const track: NativeTrack = {
-        uid: document.uid, title: documentTitle(document, language),
-        pageUrl: pageUrl(props.siteUrl, document.collection, document.uid), version,
+        uid: document!.uid, title: documentTitle(document!, language),
+        pageUrl: pageUrl(props.siteUrl, document!.collection, document!.uid), version,
       };
       setAudioSheetVisible(false);
       props.onAudio(track);
@@ -366,7 +365,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
   const activeColumn = document?.layers.find(item => item.id === layer);
   const activeColumnCredit = activeColumn ? layerCreditForLanguage(activeColumn, language) : undefined;
   const activeColumnNote = activeColumn ? layerNoteForLanguage(activeColumn, language) : undefined;
-  const collectionLabel = (code: CollectionCode) => collections.find(item => item.code === code)?.label ?? code.toUpperCase();
+  const collectionLabel = (code: CollectionCode) => collections.find(item => item.code === code)!.label;
 
   if (documentLoading) return <View style={styles.center}><ActivityIndicator color={colors.accent} /><Text style={ui.body}>{t('reader.openingSavedText')}</Text></View>;
   if (viewError && !document) return <View style={ui.content}><EmptyState icon="alert-circle-outline" title={t('reader.couldNotOpen')}>{translateError(language, viewError)}</EmptyState><Button secondary onPress={() => setViewError(null)}>{t('common.close')}</Button></View>;
@@ -407,7 +406,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
         const itemUrl = new URL(`sutta/${item.collection}/${item.uid}/`, props.siteUrl).href;
         return <View style={styles.suttaRow}>
           <Pressable accessibilityRole="button" accessibilityLabel={`${t('common.open')} ${item.uid.toUpperCase()} ${title}`}
-            onPress={() => void openDocument(item.collection, item.uid)} style={({ pressed }) => [styles.suttaMain, pressed && ui.pressed]}>
+            onPress={() => void openDocument(item.collection, item.uid)} style={({ pressed }) => pressFeedback(styles.suttaMain, pressed)}>
             <View style={styles.rowMeta}><Text style={ui.eyebrow}>{item.uid.toUpperCase()}</Text>
               {query.trim() && <Text style={ui.small}>{collectionLabel(item.collection)}</Text>}
             </View>
@@ -469,11 +468,11 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
         </View>
         {document.offlineExcludedLayers?.viCurrent && <InfoRow icon="globe-outline">{t('reader.excludedLayerNotice')}</InfoRow>}
         {activeColumn && <View style={styles.layerCredit}>
-          <Text style={styles.layerTitle}>{t(columns.find(item => item.id === activeColumn.id)?.label ?? 'layer.vietnamese2026')} · {activeColumn.standing === 'authority' ? t('layer.paliAuthority') : activeColumn.standing === 'reference' ? t('layer.reference') : t('layer.project')}</Text>
+          <Text style={styles.layerTitle}>{t(columns.find(item => item.id === activeColumn.id)!.label)} · {activeColumn.standing === 'authority' ? t('layer.paliAuthority') : activeColumn.standing === 'reference' ? t('layer.reference') : t('layer.project')}</Text>
           {!!activeColumnCredit && <Text numberOfLines={layerCreditExpanded ? undefined : 2} style={ui.small}>{activeColumnCredit}</Text>}
           {!!activeColumnNote && layerCreditExpanded && <Text style={ui.small}>{activeColumnNote}</Text>}
           {(activeColumnCredit || activeColumnNote) && <Pressable accessibilityRole="button"
-            accessibilityLabel={t(layerCreditExpanded ? 'layer.hideSource' : 'layer.showSource', { title: t(columns.find(item => item.id === activeColumn.id)?.label ?? 'layer.vietnamese2026') })}
+            accessibilityLabel={t(layerCreditExpanded ? 'layer.hideSource' : 'layer.showSource', { title: t(columns.find(item => item.id === activeColumn.id)!.label) })}
             accessibilityState={{ expanded: layerCreditExpanded }} onPress={() => setLayerCreditExpanded(value => !value)} style={styles.layerInfoToggle}>
             <Icon name="information-circle-outline" size={16} />
             <Text style={ui.small}>{layerCreditExpanded ? t('common.hide') : t('layer.source')}</Text>
@@ -502,10 +501,10 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       </View>}
       renderItem={({ item }) => <SegmentRow segment={item} layer={layer} textSize={textSize} />}
     />
-    <Modal visible={audioSheetVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setAudioSheetVisible(false)}>
+    <Modal visible={audioSheetVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={closeAudioChoices}>
       <SafeAreaView style={ui.page}>
         <View style={styles.audioHeader}><Text style={ui.eyebrow}>{t('reader.audioListTitle')}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={t('reader.closeAudioList')} onPress={() => setAudioSheetVisible(false)} style={styles.close}><Icon name="close-outline" /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('reader.closeAudioList')} onPress={closeAudioChoices} style={styles.close}><Icon name="close-outline" /></Pressable>
         </View>
         <ScrollView contentContainerStyle={ui.content}>
           <Text accessibilityRole="header" style={ui.sectionTitle}>{document.uid.toUpperCase()} · {documentTitle(document, language)}</Text>
@@ -516,7 +515,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
             return <View key={version.id} style={[ui.card, styles.audioVersion]}>
               <View style={styles.audioChoiceRow}>
                 <Pressable accessibilityRole="button" accessibilityLabel={t('reader.playVersion', { version: audioVersion.label })} onPress={() => void startAudio(version.id)}
-                  style={({ pressed }) => [styles.audioChoice, pressed && ui.pressed]}>
+                  style={({ pressed }) => pressFeedback(styles.audioChoice, pressed)}>
                   <Icon name="play-circle-outline" size={22} />
                   <View style={ui.grow}><Text style={ui.body}>{audioVersion.label}</Text>
                     <Text style={ui.small}>{clock(version.duration_seconds)} · {version.review_status === 'pending' ? t('reader.pendingReview') : t('reader.reviewed')}</Text></View>

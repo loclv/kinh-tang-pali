@@ -66,8 +66,8 @@ REVIEW_NOTES = (
     "Sources page; the Pali root text is public domain (SuttaCentral)."
 )
 WHATS_NEW = {
-    "vi": "Đọc và tìm kinh ngoại tuyến bằng English hoặc Việt 2026. Chia sẻ bài kinh, lưu ghi chú riêng và hẹn lời nhắc hằng ngày.",
-    "en-US": "Read and search offline in English or Vietnamese 2026. Share suttas, keep private notes, and set a quiet daily reminder.",
+    "vi": "Audio tiếp tục chuyển bài khi ứng dụng chạy nền và khi khóa màn hình. Có thể dừng sau bài đang nghe. Lời nhắc mở bài đọc hoặc nghe gần nhất; không tự phát audio.",
+    "en-US": "Audio advances reliably in the background and with the screen locked. Stop after the current sutta. Daily reminders open your latest reading or listening place; audio starts only when you tap Play.",
 }
 SCREENSHOT_SETS = {"ios-iphone-6.9": "APP_IPHONE_67", "ios-ipad-13": "APP_IPAD_PRO_3GEN_129"}
 ASC_LOCALE_KEYS = {locale: key for key, locale in LOCALES.items()}

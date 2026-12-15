@@ -170,3 +170,25 @@ test('native end-of-track event advances the queued sutta while background audio
   expect(setAudioModeAsync).toHaveBeenCalledTimes(1);
   await hook.unmount();
 });
+
+test.each([
+  ['Vietnamese 2026', 'Pāli Canon'],
+  ['English translation', 'Pāli Canon'],
+  ['Explanation for children', 'Pāli Canon'],
+  ['Explanation for adults', 'Pāli Canon'],
+  ['Explanation for older adults', 'Pāli Canon'],
+  ['Other recording', 'Kinh Tạng Pāli Việt'],
+])('lock-screen metadata localizes the %s recording', async (label, albumTitle) => {
+  const store = makeStore();
+  const native = singlePlayer();
+  (createAudioPlayer as jest.Mock).mockReset().mockReturnValue(native.player);
+  (createAudioPlaylist as jest.Mock).mockReset();
+  (setAudioModeAsync as jest.Mock).mockReset().mockResolvedValue(undefined);
+  const version = { ...track.version, label };
+  const hook = await renderHook(() => usePlayback(store as never));
+  await act(async () => { hook.result.current.playTrack({ ...track, version } as never); });
+  await waitFor(() => expect(native.player.play).toHaveBeenCalledTimes(1));
+  expect(native.player.setActiveForLockScreen).toHaveBeenCalledWith(true,
+    expect.objectContaining({ artist: label, albumTitle }), expect.any(Object));
+  await hook.unmount();
+});

@@ -1,4 +1,11 @@
 import type { OfflineCatalog, OfflineCatalogItem } from './offline-database-core';
+import { isTrustedPageUrl, type ReadingPosition } from '../../../src/lib/native/protocol';
+import type { SavedListening, SavedReading } from './storage';
+
+export interface ReminderTarget {
+  pageUrl: string;
+  position?: ReadingPosition;
+}
 
 /** A small householder-focused rotation, expressed only as canonical UIDs. */
 export const DAILY_READING_UIDS = [
@@ -25,4 +32,29 @@ export function dailyReadingForDate(catalog: OfflineCatalog, date: Date, languag
   if (!candidates.length) return null;
   const day = date.getDay();
   return candidates[((day % candidates.length) + candidates.length) % candidates.length];
+}
+
+/** Open the most recently used sutta from either reading or listening history.
+ * A saved reading keeps its passage; listening opens the same sutta without autoplay. */
+export function latestReminderTarget(
+  readings: readonly SavedReading[],
+  listenings: readonly SavedListening[],
+  siteUrl: string,
+  fallbackPageUrl: string | null,
+): ReminderTarget | null {
+  let latest: { target: ReminderTarget; updatedAt: number } | null = null;
+  for (const reading of readings) {
+    if (!Number.isFinite(reading.updatedAt) || !isTrustedPageUrl(reading.pageUrl, siteUrl)) continue;
+    if (!latest || reading.updatedAt > latest.updatedAt) {
+      latest = { updatedAt: reading.updatedAt, target: { pageUrl: reading.pageUrl, position: reading } };
+    }
+  }
+  for (const listening of listenings) {
+    if (!Number.isFinite(listening.updatedAt) || !isTrustedPageUrl(listening.track.pageUrl, siteUrl)) continue;
+    if (!latest || listening.updatedAt > latest.updatedAt) {
+      latest = { updatedAt: listening.updatedAt, target: { pageUrl: listening.track.pageUrl } };
+    }
+  }
+  if (latest) return latest.target;
+  return fallbackPageUrl && isTrustedPageUrl(fallbackPageUrl, siteUrl) ? { pageUrl: fallbackPageUrl } : null;
 }

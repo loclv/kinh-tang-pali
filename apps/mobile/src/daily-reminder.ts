@@ -103,9 +103,11 @@ export async function scheduleDailyReminder(
   }
   if (!permission.granted) return { status: 'permission-denied' };
 
-  const scheduled = (await port.getScheduled()).filter(item => isDailyReminderData(item.data));
+  const scheduled = (await port.getScheduled()).flatMap(item => {
+    const data = item.data;
+    return isDailyReminderData(data) ? [{ identifier: item.identifier, data }] : [];
+  });
   const matching = scheduled.find(item => {
-    if (!isDailyReminderData(item.data)) return false;
     return item.data.language === language && item.data.hour === time.hour && item.data.minute === time.minute;
   });
   if (matching) {

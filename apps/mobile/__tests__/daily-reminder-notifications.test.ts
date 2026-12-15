@@ -62,6 +62,11 @@ test('Android reminder channel is low priority and never vibrates or sounds', as
   (Platform as { OS: string }).OS = 'ios';
   await dailyReminderPort.prepareChannel('vi');
   expect(Notifications.setNotificationChannelAsync).toHaveBeenCalledTimes(1);
+  (Platform as { OS: string }).OS = 'android';
+  await dailyReminderPort.prepareChannel('vi');
+  expect(Notifications.setNotificationChannelAsync).toHaveBeenLastCalledWith('daily-practice', expect.objectContaining({
+    name: 'Thực hành hằng ngày',
+  }));
 });
 
 test('permission, schedule, cancel, and scheduled notification records map to Expo APIs', async () => {
@@ -98,7 +103,18 @@ test('public reminder helpers schedule only local daily notifications and can ca
   expect(Notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
 });
 
+test('reminder helper requests permission when the caller leaves that choice unspecified', async () => {
+  (Notifications.getPermissionsAsync as jest.Mock).mockResolvedValue({ granted: false, canAskAgain: true });
+  await expect(scheduleDailyReminderNotification({ hour: 7, minute: 15 }, 'vi')).resolves.toEqual({
+    status: 'scheduled', identifier: 'notification-1',
+  });
+  expect(Notifications.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+});
+
 test('cold-start response opens only a valid reminder response and clears it once', async () => {
+  await expect(getLastDailyReminderResponse()).resolves.toBeNull();
+  expect(Notifications.clearLastNotificationResponseAsync).not.toHaveBeenCalled();
+
   (Notifications.getLastNotificationResponseAsync as jest.Mock).mockResolvedValue(validResponse);
   await expect(getLastDailyReminderResponse()).resolves.toEqual({
     identifier: 'daily-1', date: 123, data: validResponse.notification.request.content.data,

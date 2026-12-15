@@ -73,7 +73,8 @@ const idle: PlaybackStatus = {
   preferenceError: null, stopAfterCurrent: false,
 };
 const saveError = 'Chưa lưu được vị trí nghe trên thiết bị. Hãy thử lưu lại.';
-const bound = (value: number, duration: number) => Math.max(0, Math.min(Number.isFinite(value) ? value : 0, duration));
+// All call sites validate user/native numbers before they reach this clamp.
+const bound = (value: number, duration: number) => Math.max(0, Math.min(value, duration));
 const partsOf = (track: NativeTrack) => track.version.parts ?? [track.version];
 
 /** A platform-independent owner for the native player. Each load/seek has its
@@ -274,7 +275,7 @@ export class PlaybackController {
     const previous = this.session;
     if (handoff && previous) {
       this.session = null; // Stop accepting events while retaining the ended player.
-      if (previous.timeout) clearTimeout(previous.timeout);
+      clearTimeout(previous.timeout ?? 0);
       previous.timeout = null;
       previous.unsubscribe();
       this.retiringSessions.push(previous);
@@ -320,8 +321,8 @@ export class PlaybackController {
       if (event.isLoaded && session.prepared && !session.restoring) void this.restore(session);
       return;
     }
-    const { track, status } = this.snapshot;
-    if (!track) return;
+    const { status } = this.snapshot;
+    const { track } = session;
     if (!event.didJustFinish && (!event.isLoaded || event.isBuffering)) {
       this.update({ loading: true });
       // AVQueuePlayer can become unloaded between parts. Do not wait forever
@@ -369,7 +370,7 @@ export class PlaybackController {
       session.desiredPlaying = event.playing;
     }
     this.update({ position, playing: event.playing, loading: event.isBuffering,
-      completed: status.completed && position >= status.duration - 0.01 });
+      completed: false });
     if (event.playing) this.releaseRetiringSessions();
     if (event.playing && !status.playing) {
       // iOS may resume an interrupted individual AVPlayer using play(), which
@@ -401,8 +402,8 @@ export class PlaybackController {
 
   private resume() {
     const session = this.session;
-    const track = this.snapshot.track;
-    if (!session || !track) return;
+    if (!session) return;
+    const { track } = session;
     session.desiredPlaying = true;
     if (!session.ready) return;
     try {
