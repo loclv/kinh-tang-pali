@@ -8,7 +8,7 @@ import { withBase } from './url';
 export const sitemapNames = ['pages', ...COLLECTIONS.map(collection => collection.code)];
 
 export function sitemapPaths(name: string): string[] {
-  if (name === 'pages') return ['', 'audio/', 'credits/', 'quality/', 'privacy/'];
+  if (name === 'pages') return ['', 'app/', 'audio/', 'credits/', 'quality/', 'privacy/'];
   const collection = COLLECTIONS.find(item => item.code === name);
   if (!collection) throw new Error(`Unknown sitemap: ${name}`);
   const code: CollectionCode = collection.code;

@@ -11,6 +11,10 @@
     "privacyPolicy": "https://streamentry.github.io/kinh-tang-pali/privacy/",
     "contactEmail": "tostreamentry@gmail.com"
   },
+  "storeUrls": {
+    "ios": "https://apps.apple.com/vn/app/id6841761612",
+    "android": "https://play.google.com/store/apps/details?id=io.github.streamentry.kinhtangpali"
+  },
   "storeListings": {
     "vi": {
       "title": "Nghe Kinh Phật - Kinh Nikaya",

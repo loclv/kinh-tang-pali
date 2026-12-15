@@ -54,6 +54,19 @@ test('store URLs are public HTTPS pages on the project site', () => {
   assert.ok(identity.urls.privacyPolicy.endsWith('/privacy/'));
 });
 
+
+test('app store URLs point to the current iOS and Android listings', () => {
+  const ios = new URL(identity.storeUrls.ios);
+  const android = new URL(identity.storeUrls.android);
+  assert.equal(ios.protocol, 'https:');
+  assert.equal(ios.hostname, 'apps.apple.com');
+  assert.equal(ios.pathname, '/vn/app/id6841761612');
+  assert.equal(android.protocol, 'https:');
+  assert.equal(android.hostname, 'play.google.com');
+  assert.equal(android.pathname, '/store/apps/details');
+  assert.equal(android.searchParams.get('id'), 'io.github.streamentry.kinhtangpali');
+});
+
 test('reference translators are credited by name, not merged into one', () => {
   // AGENTS.md: credit is per text; Indacanda translated most of the Khuddaka, not Thích Minh Châu.
   const vi = identity.storeListings.vi.description.join('\n');

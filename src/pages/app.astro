@@ -1,0 +1,28 @@
+---
+import Base from '../layouts/Base.astro';
+import { withBase } from '../lib/url';
+import appIdentity from '../../apps/mobile/app-identity.json';
+
+const storeUrls = appIdentity.storeUrls;
+---
+<Base
+  title="Tải ứng dụng Kinh Tạng Pāli"
+  description="Đọc kinh ngoại tuyến trên iOS và Android. Audio cần Internet."
+>
+  <main id="main-content" tabindex="-1" class="page app-download-page">
+    <script is:inline src={withBase('scripts/app-download-platform.js')}></script>
+    <section class="app-download-panel" aria-labelledby="app-download-title">
+      <p class="eyebrow">ỨNG DỤNG DI ĐỘNG</p>
+      <h1 id="app-download-title">Kinh Tạng Pāli</h1>
+      <p class="lede app-download-copy">Đọc kinh ngoại tuyến. Audio cần Internet.</p>
+      <div class="app-store-actions">
+        <a class="button primary app-store-link app-store-link--ios" href={storeUrls.ios}>
+          Tải trên App Store <span aria-hidden="true">↗</span>
+        </a>
+        <a class="button primary app-store-link app-store-link--android" href={storeUrls.android}>
+          Tải trên Google Play <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </section>
+  </main>
+</Base>

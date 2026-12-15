@@ -53,11 +53,22 @@ mark { color: var(--ink); background: var(--accent-soft); }
 .pali-title { font-family: var(--font-reading); color: var(--muted); font-style: italic; }
 .pali-title.large { font-size: 1.125rem; }
 .hero-actions { display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap; margin-top: var(--space-6); }
+.app-download-page { display: grid; place-items: center; min-height: min(64vh, 42rem); }
+.app-download-panel { width: min(100%, 48rem); margin-inline: auto; padding-block: var(--space-7); text-align: center; }
+.app-download-panel h1 { max-width: none; margin-block: var(--space-4); }
+.app-download-copy { max-width: 34ch; margin-inline: auto; }
+.app-store-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-6); }
+.app-store-link { flex: 1 1 15rem; max-width: 21rem; min-height: 4rem; font-size: 1rem; }
+html[data-app-platform="ios"] .app-download-page .app-store-link--android,
+html[data-app-platform="android"] .app-download-page .app-store-link--ios { display: none; }
+html[data-app-platform="ios"] .app-download-page .app-store-actions,
+html[data-app-platform="android"] .app-download-page .app-store-actions { width: min(100%, 22rem); margin-inline: auto; }
 .text-link { font-size: .875rem; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--control-height); border: 1px solid var(--control-border); background: var(--surface); color: var(--ink); padding: var(--space-2) var(--space-5); text-decoration: none; border-radius: var(--radius-sm); font-size: .875rem; font-weight: 600; cursor: pointer; }
 .button:hover { background: var(--surface-soft); text-decoration: none; border-color: var(--accent); }
 .button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.app-download-page .app-store-link { min-height: 4rem; padding-inline: var(--space-6); font-size: 1rem; }
 .section-heading { border-top: 1px solid var(--line); padding-block: var(--space-6) var(--space-5); }
 .section-heading h2 { max-width: 48rem; }
 .section-heading > p, .credits-page > p, .quality-page > p { max-width: 72ch; }
@@ -82,6 +93,9 @@ mark { color: var(--ink); background: var(--accent-soft); }
 .home-image figcaption a { color: var(--muted); }
 .gratitude .home-image { width: min(100%, 20rem); justify-self: end; }
 @media (max-width: 760px) {
+  .app-download-page { min-height: 55vh; min-height: 55svh; }
+  .app-store-actions { flex-direction: column; align-items: stretch; }
+  .app-store-link { width: 100%; max-width: none; flex: 0 1 auto; }
   .hero .home-image { max-width: 30rem; }
   .gratitude .home-image { justify-self: start; width: min(100%, 20rem); }
 }
