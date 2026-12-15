@@ -27,6 +27,10 @@ test('reader title and layer preferences use the selected language without losin
   expect(documentTitle(document, 'vi')).toBe('Kinh Việt');
   expect(documentTitle(document, 'en')).toBe('English Sutta');
   expect(documentTitle({ ...document, segments: [document.segments[0]] }, 'en')).toBe('Collection title');
+  expect(documentTitle({
+    ...document,
+    segments: [{ id: 'mn1:0.2', pali: 'Majjhima section', absence: { en: 'not-published-upstream', vi: 'not-started', viCurrent: 'not-published-upstream' } }],
+  }, 'en')).toBe('Majjhima section');
   expect(documentTitle({ ...document, segments: [{ id: 'mn1:0.3', pali: 'Pāli fallback', absence: { en: 'none', vi: 'not-started', viCurrent: 'not-published-upstream' } }] }, 'en')).toBe('Pāli fallback');
   expect(documentTitle({ ...document, segments: [] }, 'en')).toBe('Pāli Sutta');
   expect(documentTitle({ ...document, paliTitle: '', segments: [] }, 'en')).toBe('MN1');

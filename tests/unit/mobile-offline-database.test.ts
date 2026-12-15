@@ -73,6 +73,10 @@ test('English app language selects English titles and content while Vietnamese k
   assert.equal(documentTitle(document, 'vi'), 'Kinh Pháp Môn Căn Bản');
   assert.equal(documentTitle({
     ...document,
+    segments: [{ id: 'mn1:0.2', pali: 'Majjhima section', absence: { en: 'not-published-upstream', vi: 'not-started', viCurrent: 'not-published-upstream' } }],
+  }, 'en'), 'Majjhima section');
+  assert.equal(documentTitle({
+    ...document,
     segments: [
       { id: 'an4.55:0.2', en: '6. Overflowing Merit', pali: 'Puññābhisandavagga', absence: { en: 'none', vi: 'not-started', viCurrent: 'not-published-upstream' } },
       { id: 'an4.55:0.3', pali: 'Nakulapitāsutta', absence: { en: 'not-published-upstream', vi: 'none', viCurrent: 'not-published-upstream' } },

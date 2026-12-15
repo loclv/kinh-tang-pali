@@ -185,6 +185,35 @@ test('note backup rejects malformed and foreign-site notes and does not replace 
   expect(empty.listNotes()).toHaveLength(0);
 });
 
+
+
+test('malformed stored note shapes fail closed without replacing their original bytes', () => {
+  const page = reading();
+  const valid = { pageUrl: page.pageUrl, title: page.title, uid: 'mn1', body: 'A valid note.', updatedAt: 100 };
+  const invalidRecords: unknown[] = [
+    null, 'not a note', [], {},
+    { ...valid, pageUrl: 'not a URL' },
+    { ...valid, pageUrl: 'https://example.org/not-a-sutta/' },
+    { ...valid, pageUrl: 'ftp://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/' },
+    { ...valid, pageUrl: 'https://user:password@streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/' },
+    { ...valid, title: '' },
+    { ...valid, title: 'x'.repeat(2_001) },
+    { ...valid, uid: 'MN1' },
+    { ...valid, uid: 'mn2' },
+    { ...valid, body: '   ' },
+    { ...valid, body: 'x'.repeat(4_001) },
+    { ...valid, updatedAt: -1 },
+  ];
+  for (const record of invalidRecords) {
+    const backend = new MemoryBackend();
+    const raw = JSON.stringify(record);
+    backend.put('note', page.pageUrl, raw, 100);
+    const store = new ProgressStore(backend);
+    expect(() => store.getNote(page.pageUrl)).toThrow(ProgressStorageError);
+    expect(backend.get('note', page.pageUrl)).toBe(raw);
+  }
+});
+
 test('backup merge keeps newer local state, imports newer remote state, and remains idempotent', () => {
   const local = new ProgressStore(new MemoryBackend(), () => 300);
   const remote = new ProgressStore(new MemoryBackend(), () => 200);

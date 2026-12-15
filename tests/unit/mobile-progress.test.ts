@@ -182,6 +182,40 @@ test('note backups reject invalid text and foreign sites while keeping newer loc
   assert.equal(corruptBackend.get('note', page.pageUrl), '{broken');
 });
 
+
+test('malformed note record shapes fail closed without replacing stored bytes', () => {
+  const page = reading();
+  const valid = {
+    pageUrl: page.pageUrl, title: page.title, uid: 'mn1', body: 'A valid note.', updatedAt: 100,
+  };
+  const invalidRecords: unknown[] = [
+    null,
+    'not a note',
+    [],
+    {},
+    { ...valid, pageUrl: 'not a URL' },
+    { ...valid, pageUrl: 'https://example.org/not-a-sutta/' },
+    { ...valid, pageUrl: 'ftp://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/' },
+    { ...valid, pageUrl: 'https://user:password@streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/' },
+    { ...valid, title: '' },
+    { ...valid, title: 'x'.repeat(2_001) },
+    { ...valid, uid: 'MN1' },
+    { ...valid, uid: 'mn2' },
+    { ...valid, body: '   ' },
+    { ...valid, body: 'x'.repeat(4_001) },
+    { ...valid, updatedAt: -1 },
+  ];
+
+  for (const record of invalidRecords) {
+    const backend = new MemoryBackend();
+    const raw = JSON.stringify(record);
+    backend.put('note', page.pageUrl, raw, 100);
+    const store = new ProgressStore(backend);
+    assert.throws(() => store.getNote(page.pageUrl), ProgressStorageError);
+    assert.equal(backend.get('note', page.pageUrl), raw);
+  }
+});
+
 test('backup merge preserves newer local progress, imports newer remote positions, and is idempotent', () => {
   const local = new ProgressStore(new MemoryBackend(), () => 300);
   const remote = new ProgressStore(new MemoryBackend(), () => 200);

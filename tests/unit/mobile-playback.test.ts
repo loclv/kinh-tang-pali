@@ -155,6 +155,30 @@ test('playback subscribers can be removed and native cleanup errors do not leak 
   assert.equal(controller.getSnapshot().track, null);
 });
 
+
+test('playback listeners receive persistence retries and stop receiving updates after unsubscribe', async t => {
+  const { controller, players, backend } = harness(); t.after(controller.dispose);
+  const item = track();
+  const observations: Array<{ pendingCount: number; error: string | null }> = [];
+  const unsubscribe = controller.subscribe(() => observations.push(controller.getSnapshot().persistence));
+  controller.playTrack(item); await load(players[0]);
+  backend.failKey = trackKey(item);
+  players[0].state.currentTime = 45;
+  assert.equal(controller.flush(), false);
+  assert.equal(controller.getSnapshot().persistence.pendingCount, 1);
+  const failureNotifications = observations.length;
+  assert.ok(failureNotifications > 0);
+
+  backend.failKey = null;
+  assert.equal(controller.retrySaves(), true);
+  assert.equal(controller.getSnapshot().persistence.pendingCount, 0);
+  const recoveredNotifications = observations.length;
+  assert.ok(recoveredNotifications > failureNotifications);
+  unsubscribe();
+  controller.flush();
+  assert.equal(observations.length, recoveredNotifications);
+});
+
 test('status reads and native cleanup failures preserve saved progress and release the session', async t => {
   const { controller, players, store } = harness(); t.after(controller.dispose);
   const item = track(); controller.playTrack(item); await load(players[0]);
@@ -362,6 +386,25 @@ test('pause while loading cancels pending autoplay', async t => {
   assert.equal(controller.getSnapshot().status.playing, false);
   controller.toggle();
   assert.equal(players[0].playCalls, 1);
+
+  const loading = harness(); t.after(loading.controller.dispose);
+  loading.controller.playTrack(track()); loading.controller.toggle();
+  await load(loading.players[0]);
+  assert.equal(loading.players[0].playCalls, 0);
+  loading.controller.toggle();
+  assert.equal(loading.players[0].playCalls, 1);
+});
+
+
+test('seeking during load retains the requested play intent', async t => {
+  const { controller, players } = harness(); t.after(controller.dispose);
+  controller.playTrack(track());
+  controller.seek(44);
+  assert.equal(players.length, 2);
+  await load(players[1]);
+  assert.equal(controller.getSnapshot().status.position, 44);
+  assert.equal(controller.getSnapshot().status.playing, true);
+  assert.equal(players[1].playCalls, 1);
 });
 
 test('a resolved seek with a delayed zero native sample cannot erase the resumed position', async t => {
@@ -449,6 +492,27 @@ test('manual next and previous keep queue order and save per-track listening pro
   assert.equal(controller.nextTrack(), true);
   await load(players[4]);
   assert.equal(controller.getSnapshot().track?.uid, 'mn2');
+});
+
+
+test('manual next and previous resume after a completed track', async t => {
+  const { controller, players } = harness(); t.after(controller.dispose);
+  const first = track('mn1'), next = track('mn2');
+  controller.setAutoNext(false);
+  controller.playTrack(first, undefined, [next]); await load(players[0]);
+  players[0].emit({ currentTime: 120, playing: false, didJustFinish: true });
+  assert.equal(controller.getSnapshot().status.completed, true);
+  assert.equal(controller.nextTrack(), true);
+  await load(players[1]);
+  assert.equal(controller.getSnapshot().track?.uid, 'mn2');
+  assert.equal(controller.getSnapshot().status.playing, true);
+
+  players[1].emit({ currentTime: 120, playing: false, didJustFinish: true });
+  assert.equal(controller.getSnapshot().status.completed, true);
+  assert.equal(controller.previousTrack(), true);
+  await load(players[2]);
+  assert.equal(controller.getSnapshot().track?.uid, 'mn1');
+  assert.equal(controller.getSnapshot().status.playing, true);
 });
 
 test('auto-next is a persistent preference and can resume a queued playlist after the current item ends', async t => {
