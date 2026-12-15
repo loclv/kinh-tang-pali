@@ -18,6 +18,13 @@ jest.mock('@react-native-community/slider', () => {
   };
 });
 
+jest.mock('./src/daily-reminder-notifications', () => ({
+  scheduleDailyReminderNotification: jest.fn(async () => ({ status: 'scheduled', identifier: 'mock-reminder' })),
+  cancelDailyReminderNotifications: jest.fn(async () => {}),
+  getLastDailyReminderResponse: jest.fn(async () => null),
+  addDailyReminderResponseListener: jest.fn(() => ({ remove() {} })),
+}));
+
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 jest.mock('expo-sharing', () => ({
   isAvailableAsync: jest.fn(async () => true),

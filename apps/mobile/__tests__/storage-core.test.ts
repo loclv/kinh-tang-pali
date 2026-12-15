@@ -23,6 +23,36 @@ test('language preference persists locally and is excluded from progress backups
   expect(store.getAppLanguage()).toBeNull();
 });
 
+test('daily reminder time is device-local, validated, and excluded from progress backups', () => {
+  const backend = new MemoryBackend();
+  const store = new ProgressStore(backend, () => 50);
+  expect(store.getDailyReminder()).toBeNull();
+  store.setDailyReminder({ hour: 20, minute: 30 });
+  expect(new ProgressStore(backend).getDailyReminder()).toEqual({ hour: 20, minute: 30 });
+  const restored = new ProgressStore(new MemoryBackend());
+  restored.importSnapshot(store.exportSnapshot(), siteUrl);
+  expect(restored.getDailyReminder()).toBeNull();
+  expect(() => store.setDailyReminder({ hour: 24, minute: 0 })).toThrow(ProgressStorageError);
+  backend.put('preference', 'daily-reminder', '{broken', 51);
+  expect(() => store.getDailyReminder()).toThrow(ProgressStorageError);
+  expect(backend.get('preference', 'daily-reminder')).toBe('{broken');
+});
+
+test('daily reminder time persists locally and is excluded from progress backups', () => {
+  const backend = new MemoryBackend();
+  const store = new ProgressStore(backend, () => 50);
+  expect(store.getDailyReminder()).toBeNull();
+  store.setDailyReminder({ hour: 20, minute: 30 });
+  expect(new ProgressStore(backend).getDailyReminder()).toEqual({ hour: 20, minute: 30 });
+  const restored = new ProgressStore(new MemoryBackend());
+  restored.importSnapshot(store.exportSnapshot(), siteUrl);
+  expect(restored.getDailyReminder()).toBeNull();
+  expect(() => store.setDailyReminder({ hour: 24, minute: 0 })).toThrow(ProgressStorageError);
+  backend.put('preference', 'daily-reminder', '{broken', 51);
+  expect(() => store.getDailyReminder()).toThrow(ProgressStorageError);
+  expect(backend.get('preference', 'daily-reminder')).toBe('{broken');
+});
+
 test('reading, bookmarks, audio variants, and changed recordings remain independent', () => {
   const store = new ProgressStore(new MemoryBackend(), () => 100);
   const original = track();

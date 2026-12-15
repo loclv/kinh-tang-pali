@@ -92,21 +92,25 @@ LANGUAGE_COPY = {
         "no_progress": "No progress yet", "choose_sutta": "Choose a sutta", "settings_title": "Settings & backup",
         "daily_title": "Today's reading", "daily_subtitle": "Short sutta · offline",
         "language": "Language", "backup": "Backup", "offline_heading": "Offline", "export": "Export",
-        "import": "Import", "current_vi_online": "Current Vietnamese text is available on the website only; redistribution rights are not confirmed.",
+        "reminder": "Daily reminder", "reminder_toggle": "Enable daily reminder",
+        "reminder_choose_title": "Choose a quiet time", "reminder_evening": "Evening", "reminder_time": "8:30 PM", "reminder_at": "Every day · 8:30 PM",
+        "import": "Import", "current_vi_online": "Other Vietnamese text: web only; rights unconfirmed.",
         "english": "English", "vietnamese": "Tiếng Việt", "english_selected": "English interface selected",
         "vietnamese_selected": "Vietnamese interface selected", "close_settings": "Close settings",
         "library_title": "Five Nikāyas", "library_search": "Search all sutta text",
         "search_placeholder": "Search Pāli, English, or Vietnamese", "clear_search": "Clear search",
-        "middle_discourses": "Middle Discourses", "sutta_text": "SUTTA TEXT",
+        "middle_discourses": "Middle Discourses", "sutta_text": "Sutta text",
         "sutta_title": "The Root of All Things", "reader_layer": "English", "english_content": "So I have heard.", "listen": "Listen", "share_sutta": "Share this sutta",
         "next_track_title": "Heirs in the Teaching",
         "bookmarks": "Bookmarks", "recent": "Recent", "audio_header": "AUDIO", "play": "Play",
         "audio_mn2_title": "All the Defilements",
         "show_details_prefix": "Show details for", "hide_details_prefix": "Hide details for",
-        "listening": "LISTENING", "playback_position": "Playback position", "auto_next": "Auto-next",
+        "listening": "Now playing", "playback_position": "Playback position", "auto_next": "Auto-next",
         "auto_next_toggle": "Automatically play the next audio track", "pause": "Pause",
-        "queue_marker": "remaining ·", "playback_rate": "Playback speed 1.15×", "selected_rate": "Selected speed 1.15×",
+        "queue_marker": "queued", "playback_rate": "Playback speed 1.15×",
         "continue_reading_prefix": "Continue reading",
+        "note_local": "On this device · in backups.", "note_placeholder": "Write a note…",
+        "share_note_page": "Share sutta page",
     },
     "vi": {
         "home_title": "Đọc", "home_tab": "Trang chủ", "settings": "Cài đặt và sao lưu", "open_library": "Mở thư viện",
@@ -114,21 +118,25 @@ LANGUAGE_COPY = {
         "no_progress": "Chưa có tiến độ", "choose_sutta": "Chọn bài", "settings_title": "Cài đặt & sao lưu",
         "daily_title": "Bài đọc hôm nay", "daily_subtitle": "Bài kinh ngắn · ngoại tuyến",
         "language": "Ngôn ngữ", "backup": "Sao lưu", "offline_heading": "Ngoại tuyến", "export": "Xuất",
-        "import": "Nhập", "current_vi_online": "Việt hiện hành chỉ trên website. Quyền đóng gói chưa xác nhận.",
+        "reminder": "Nhắc hằng ngày", "reminder_toggle": "Bật nhắc hằng ngày",
+        "reminder_choose_title": "Chọn giờ nhắc nhẹ nhàng", "reminder_evening": "Buổi tối", "reminder_time": "20:30", "reminder_at": "Mỗi ngày · 20:30",
+        "import": "Nhập", "current_vi_online": "Việt hiện hành: chỉ trên web (chưa rõ quyền phân phối).",
         "english": "English", "vietnamese": "Tiếng Việt", "english_selected": "Đã chọn giao diện tiếng Anh",
         "vietnamese_selected": "Đã chọn giao diện tiếng Việt", "close_settings": "Đóng cài đặt",
         "library_title": "Năm bộ Nikāya", "library_search": "Tìm trong toàn bộ kinh văn",
         "search_placeholder": "Tìm Pāli, English, Việt", "clear_search": "Xóa từ khóa", "middle_discourses": "Trung Bộ",
-        "sutta_text": "KINH VĂN",
+        "sutta_text": "Kinh văn",
         "sutta_title": "Kinh Pháp Môn Căn Bản", "reader_layer": "Việt 2026", "listen": "Nghe", "share_sutta": "Chia sẻ bài kinh",
         "next_track_title": "Kinh Thừa Tự Pháp",
         "bookmarks": "Dấu trang", "recent": "Gần đây", "audio_header": "BẢN NGHE", "play": "Phát",
         "audio_mn2_title": "Kinh Tất Cả Các Lậu Hoặc",
         "show_details_prefix": "Xem thông tin", "hide_details_prefix": "Ẩn thông tin",
-        "listening": "ĐANG NGHE", "playback_position": "Vị trí phát", "auto_next": "Tự chuyển",
+        "listening": "Đang nghe", "playback_position": "Vị trí phát", "auto_next": "Tự chuyển",
         "auto_next_toggle": "Tự chuyển sang bài nghe kế tiếp", "pause": "Tạm dừng",
-        "queue_marker": "bài ·", "playback_rate": "Tốc độ 1.15×", "selected_rate": "Tốc độ đã chọn 1.15×",
+        "queue_marker": "bài chờ", "playback_rate": "Tốc độ 1.15×",
         "continue_reading_prefix": "Đọc tiếp",
+        "note_local": "Lưu trên máy · trong bản sao lưu.", "note_placeholder": "Ghi chú…",
+        "share_note_page": "Chia sẻ trang kinh",
     },
 }
 
@@ -625,6 +633,9 @@ class Smoke:
             if cleared != b"Success":
                 raise SmokeFailure(f"Could not reset app data for a fresh offline launch: {cleared!r}")
             self.report["fresh_app_data_cleared"] = True
+        sdk = int(self.command("shell", "getprop", "ro.build.version.sdk").decode("utf-8", errors="replace").strip() or "0")
+        if sdk >= 33:
+            self.command("shell", "pm", "grant", self.args.package, "android.permission.POST_NOTIFICATIONS")
         first_launch = time.monotonic()
         self.launch("launch")
         home = self.wait_for(
@@ -673,6 +684,21 @@ class Smoke:
         else:
             self.report["checks"].append({"name": "02-language-auto-vietnamese", "selected": "vi"})
         self.report["language_detection"]["language_after_explicit_selection"] = self.language
+        reminder_switch = self.copy("reminder_toggle")
+        reminder = find_label(settings, self.args.package, reminder_switch)
+        if reminder is None:
+            raise SmokeFailure("The optional daily reminder switch is missing from Settings.")
+        if reminder.get("checked") == "true":
+            raise SmokeFailure("Daily reminders must be off until the user opts in.")
+        self.tap(settings, reminder_switch)
+        settings = self.wait_for("02c-reminder-time-choices", self.copy("reminder_choose_title"), self.copy("reminder_evening"))
+        evening_label = f"{self.copy('reminder_evening')} {self.copy('reminder_time')}"
+        self.tap(settings, evening_label)
+        settings = self.wait_for("02d-reminder-enabled", self.copy("reminder_at"))
+        reminder = find_label(settings, self.args.package, reminder_switch)
+        if reminder is None or reminder.get("checked") != "true":
+            raise SmokeFailure("Selecting a daily reminder time did not enable the local reminder.")
+        self.report["daily_reminder"] = {"enabled": True, "time": self.copy("reminder_time"), "language": self.language}
         self.tap(settings, "Xuất bản sao lưu")
         settings = self.dismiss_external_surface(
             "02a-settings-after-export", "Cài đặt & sao lưu", "Sao lưu", external_name="02a-export-share",
@@ -812,7 +838,7 @@ class Smoke:
         self.command("shell", "input", "swipe", "500", "1800", "500", "500", "350")
         self.wait_for(
             "17c-settings-content-rights-en", "Content & privacy",
-            "Current Vietnamese text is available on the website only; redistribution rights are not confirmed.",
+            self.copy("current_vi_online"),
         )
         self.tap(settings, "Close settings")
         home = self.wait_for(
@@ -849,10 +875,14 @@ class Smoke:
         self.tap(reader, "Add a note")
         note = self.wait_for(
             "17h1-note-editor", "Note on The Root of All Things",
-            "Saved on this device and included in backups.",
-            "Write a reflection to revisit later.", "Save note",
+            self.copy("note_local"), self.copy("note_placeholder"), "Save note", self.copy("share_note_page"),
         )
-        self.tap(note, "Write a reflection to revisit later.")
+        self.tap(note, self.copy("share_note_page"))
+        note = self.dismiss_external_surface(
+            "17h1-note-editor-after-share", "Note on The Root of All Things",
+            external_name="sutta-share-sheet", timeout=20,
+        )
+        self.tap(note, self.copy("note_placeholder"))
         self.command("shell", "input", "text", "Mindful%smoments")
         self.command("shell", "input", "keyevent", "KEYCODE_BACK")
         note = self.wait_for("17h1-note-draft", "Mindful moments", "Save note")
@@ -981,7 +1011,11 @@ class Smoke:
         if rate is None:
             raise SmokeFailure("Playback speed controls are missing.")
         self.tap_observed(player, self.copy("playback_rate"))
-        player = self.wait_for("22a-player-rate-selected", self.copy("selected_rate"))
+        player = self.wait_for("22a-player-rate-selected", self.copy("playback_rate"))
+        selected_rate = find_label(player, self.args.package, self.copy("playback_rate"))
+        if selected_rate is None or selected_rate.get("selected") != "true":
+            raise SmokeFailure("The selected playback speed is not exposed to accessibility services.")
+        self.report["selected_playback_rate"] = 1.15
         previous = "previous audio track" if self.language == "en" else "bài nghe trước"
         next_track = "next audio track" if self.language == "en" else "bài nghe kế tiếp"
         if not any(previous in normalized(node.get("content-desc", "")) for node in native_nodes(player, self.args.package)):

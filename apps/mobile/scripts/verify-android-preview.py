@@ -13,6 +13,13 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "io.github.streamentry.kinhtangpali.preview"
+REMOTE_NOTIFICATION_COMPONENTS = (
+    "expo.modules.notifications.service.ExpoFirebaseMessagingService",
+    "com.google.firebase.iid.FirebaseInstanceIdReceiver",
+    "com.google.firebase.messaging.FirebaseMessagingService",
+    "com.google.firebase.components.ComponentDiscoveryService",
+    "com.google.firebase.provider.FirebaseInitProvider",
+)
 
 
 def command(*args: str) -> str:
@@ -50,6 +57,18 @@ def verify_signer(signature: str, fingerprint: str) -> None:
         )
 
 
+def verify_local_notification_manifest(badging: str, manifest: str) -> None:
+    if "com.google.android.c2dm.permission.RECEIVE" in badging:
+        raise RuntimeError("A local-reminder app must not request Firebase Cloud Messaging permission.")
+    present = [name for name in REMOTE_NOTIFICATION_COMPONENTS if name in manifest]
+    if present:
+        raise RuntimeError(f"Remote Firebase notification components must be absent: {present}")
+    if "expo.modules.notifications.service.NotificationsService" not in manifest:
+        raise RuntimeError("Expo's local schedule/boot receiver is missing.")
+    if "android.permission.RECEIVE_BOOT_COMPLETED" not in badging:
+        raise RuntimeError("Android cannot restore local reminder schedules after reboot.")
+
+
 def main() -> None:
     apk = ROOT / "android/app/build/outputs/apk/release/app-release.apk"
     sdk = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"])
@@ -68,6 +87,8 @@ def main() -> None:
     verify_signer(signature, fingerprint)
     badging = command(str(build_tools / "aapt"), "dump", "badging", str(apk))
     print(badging, flush=True)
+    manifest = command(str(build_tools / "aapt"), "dump", "xmltree", str(apk), "AndroidManifest.xml")
+    verify_local_notification_manifest(badging, manifest)
     if f"package: name='{PACKAGE}'" not in badging:
         raise RuntimeError("Refusing to distribute a preview with a production package ID")
     if "application-debuggable" in badging:

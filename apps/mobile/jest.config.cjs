@@ -18,5 +18,5 @@ module.exports = {
     '!<rootDir>/src/offline-data/**',
   ],
   coverageDirectory: '<rootDir>/coverage',
-  coverageReporters: ['text', 'lcov'],
+  coverageReporters: ['text', 'lcov', 'json'],
 };

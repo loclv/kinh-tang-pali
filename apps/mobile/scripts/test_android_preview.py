@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 
 verify_signer = runpy.run_path(str(Path(__file__).with_name("verify-android-preview.py")))["verify_signer"]
+verify_local_notification_manifest = runpy.run_path(str(Path(__file__).with_name("verify-android-preview.py")))["verify_local_notification_manifest"]
 smoke_module = runpy.run_path(str(Path(__file__).with_name("android-smoke.py")))
 Smoke = smoke_module["Smoke"]
 SmokeFailure = smoke_module["SmokeFailure"]
@@ -509,6 +510,24 @@ class LanguageSmokeTests(unittest.TestCase):
 
 
 class SignerVerificationTests(unittest.TestCase):
+    def test_local_notifications_keep_scheduled_delivery_without_firebase_push(self):
+        badging = "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'"
+        manifest = "receiver expo.modules.notifications.service.NotificationsService"
+        verify_local_notification_manifest(badging, manifest)
+
+    def test_local_notification_manifest_rejects_remote_firebase_wiring(self):
+        with self.assertRaisesRegex(RuntimeError, "Firebase Cloud Messaging"):
+            verify_local_notification_manifest(
+                "uses-permission: name='com.google.android.c2dm.permission.RECEIVE'",
+                "expo.modules.notifications.service.NotificationsService",
+            )
+        with self.assertRaisesRegex(RuntimeError, "Firebase notification components"):
+            verify_local_notification_manifest(
+                "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+                "expo.modules.notifications.service.NotificationsService "
+                "com.google.firebase.messaging.FirebaseMessagingService",
+            )
+
     def test_scheme_label_from_the_actual_android_build_matches(self):
         verify_signer(
             "Verifies\nVerified using v2 scheme (APK Signature Scheme v2): true\n"

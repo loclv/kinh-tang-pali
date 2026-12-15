@@ -21,6 +21,7 @@ test('English library rows and offline reading show the bundled English title an
     onReading: jest.fn(() => true),
     onNavigation: jest.fn(),
     onAudio: jest.fn(),
+    onShare: jest.fn(),
     onError: jest.fn(),
   };
   const view = await render(
@@ -33,6 +34,12 @@ test('English library rows and offline reading show the bundled English title an
   expect(englishSutta).toBeTruthy();
   expect(view.getAllByText('English').length).toBeGreaterThan(0);
   expect(view.getByRole('tab', { name: 'Middle Discourses' }).props.accessibilityState.selected).toBe(true);
+
+  const share = view.getByRole('button', { name: translate('en', 'share.suttaFor', { title: 'The Root of All Things' }) });
+  await fireEvent.press(share);
+  expect(callbacks.onShare).toHaveBeenCalledWith(
+    'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/', 'The Root of All Things',
+  );
 
   const open = view.getByRole('button', { name: /MN1 The Root of All Things/i });
   await fireEvent.press(open);
@@ -197,7 +204,7 @@ test('audio sheet uses bundled track metadata, expands version details, and star
   const audio = await database.getAudioPlaylist('mn');
   const track = audio.find(item => item.uid === 'mn1');
   expect(track?.versions.length).toBeGreaterThan(0);
-  const callbacks = { onAudio: jest.fn(), onPage: jest.fn(), onError: jest.fn(), onNavigation: jest.fn() };
+  const callbacks = { onAudio: jest.fn(), onShare: jest.fn(), onPage: jest.fn(), onError: jest.fn(), onNavigation: jest.fn() };
   const view = await render(
     <LanguageProvider store={{ getAppLanguage: () => 'en', setAppLanguage: () => {} } as never}>
       <NativeReaderScreen active database={{ status: 'ready', database }} siteUrl="https://streamentry.github.io/kinh-tang-pali/"
@@ -211,6 +218,12 @@ test('audio sheet uses bundled track metadata, expands version details, and star
   const audioVersion = localizeAudioVersionMetadata('en', version);
   expect(view.getByRole('button', { name: translate('en', 'reader.playVersion', { version: audioVersion.label }) })).toBeTruthy();
   expect(view.queryByText('Kinh văn Việt 2026')).toBeNull();
+  await fireEvent.press(view.getByRole('button', {
+    name: translate('en', 'share.audioFor', { title: `The Root of All Things · ${audioVersion.label}` }),
+  }));
+  expect(callbacks.onShare).toHaveBeenCalledWith(
+    'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/', 'The Root of All Things', audioVersion.label,
+  );
   await fireEvent.press(view.getByRole('button', {
     name: translate('en', 'reader.showAudioInfo', { version: audioVersion.label }),
   }));

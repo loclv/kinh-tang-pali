@@ -37,6 +37,24 @@ test('saved listening refreshes the current website manifest before selecting th
   assert.notEqual(trackKey(resolved), trackKey(saved));
 });
 
+test('current playlist uses the platform fetch when no fetcher is supplied', async t => {
+  const rows = [playlistItem(track('mn2'), 1)];
+  const originalFetch = globalThis.fetch;
+  let requested = '';
+  let cache: RequestCache | undefined;
+  globalThis.fetch = async (input, init) => {
+    requested = String(input);
+    cache = init?.cache;
+    return new Response(JSON.stringify(rows));
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const resolved = await currentAudioPlaylist(track('mn2'), siteUrl);
+  assert.equal(requested, `${siteUrl}audio-playlists/mn/all.json`);
+  assert.equal(cache, 'no-cache');
+  assert.equal(resolved.track.uid, 'mn2');
+});
+
 test('saved listening refreshes a full playlist and gets same-version previous and next tracks', async () => {
   const saved = track('mn2');
   const rows = [track('mn1'), { ...track('mn2'), title: 'Kinh MN2 mới' }, track('mn3'), track('mn4')]

@@ -69,12 +69,17 @@ export function createAppConfig(environment: AppConfigEnvironment = process.env 
       package: applicationId,
       versionCode: buildNumber,
       adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', backgroundColor: color('paper') },
-      blockedPermissions: ['android.permission.RECORD_AUDIO'],
+      blockedPermissions: [
+        'android.permission.RECORD_AUDIO',
+        'com.google.android.c2dm.permission.RECEIVE',
+      ],
     },
     plugins: [
       ['expo-localization', { supportedLocales: { ios: ['en', 'vi'], android: ['en', 'vi'] } }],
       ['expo-audio', { microphonePermission: false, recordAudioAndroid: false, enableBackgroundPlayback: true, enableBackgroundRecording: false }],
       'expo-sqlite',
+      ['expo-notifications', { enableRemoteNotifications: false }],
+      './plugins/withLocalNotificationsOnly.cjs',
       'expo-sharing',
       'expo-status-bar',
       ['expo-build-properties', { android: { usesCleartextTraffic: localHttp } }],

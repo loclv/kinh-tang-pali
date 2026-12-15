@@ -116,6 +116,9 @@ jobs:
         run: npm run mobile:test:core:coverage
       - name: Test native screens and interactions with coverage
         run: npm run test:ui:coverage
+      - name: Verify combined mobile line and statement coverage
+        working-directory: .
+        run: npm run mobile:coverage:combined
       - name: Bundle iOS and Android
         # platforms in app config contains only ios/android. This does not create
         # signed binaries and does not prove device background-audio behavior.
