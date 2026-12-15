@@ -50,16 +50,16 @@ function playback(overrides: Partial<TestPlayback> = {}): TestPlayback {
   };
 }
 
-const renderPlayer = async (value: ReturnType<typeof playback>, onClose = jest.fn(), onRead = jest.fn(), onInteraction = jest.fn()) => {
+const renderPlayer = async (value: ReturnType<typeof playback>, onClose = jest.fn(), onRead = jest.fn(), onInteraction = jest.fn(), onShare = jest.fn()) => {
   const view = await render(<LanguageProvider store={null}>
-    <PlayerSheet visible onClose={onClose} playback={value as never} onRead={onRead} onInteraction={onInteraction} />
+    <PlayerSheet visible onClose={onClose} playback={value as never} onRead={onRead} onInteraction={onInteraction} onShare={onShare} />
   </LanguageProvider>);
-  return { view, onClose, onRead, onInteraction };
+  return { view, onClose, onRead, onInteraction, onShare };
 };
 
 test('player controls preserve auto-next, track navigation, rate, seek, and reading actions', async () => {
   const state = playback();
-  const { view, onClose, onRead, onInteraction } = await renderPlayer(state);
+  const { view, onClose, onRead, onInteraction, onShare } = await renderPlayer(state);
   expect(view.getByText(/Vietnamese 2026/)).toBeTruthy();
   expect(view.queryByText('Kinh văn Việt 2026')).toBeNull();
 
@@ -68,6 +68,8 @@ test('player controls preserve auto-next, track navigation, rate, seek, and read
   await fireEvent(autoNext, 'valueChange', false);
   expect(state.setAutoNext).toHaveBeenCalledWith(false);
 
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.shareTrack') }));
+  expect(onShare).toHaveBeenCalledWith(track);
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.play') }));
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.back15') }));
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.forward15') }));
@@ -170,5 +172,6 @@ test('loading controls remain cancellable and explanation tracks omit scripture-
   expect(state.toggle).toHaveBeenCalledTimes(1);
   expect(view.queryByText(translate('en', 'player.summary'))).toBeNull();
   expect(view.queryByText(translate('en', 'player.sutta'))).toBeNull();
-  expect(view.getByText(translate('en', 'player.rateSelected', { rate: 1 }))).toBeTruthy();
+  const selectedSpeed = view.getByRole('button', { name: translate('en', 'player.rate', { rate: 1 }) });
+  expect(selectedSpeed.props.accessibilityState.selected).toBe(true);
 });

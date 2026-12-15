@@ -29,6 +29,25 @@ test('app language preference persists locally and is not included in progress b
   assert.equal(store.getAppLanguage(), null);
 });
 
+test('daily reminder preference stays local, validates its time, and leaves backups untouched', () => {
+  const backend = new MemoryBackend();
+  const store = new ProgressStore(backend, () => 42);
+  assert.equal(store.getDailyReminder(), null);
+
+  store.setDailyReminder({ hour: 20, minute: 30 });
+  assert.deepEqual(new ProgressStore(backend).getDailyReminder(), { hour: 20, minute: 30 });
+  assert.equal(JSON.stringify(store.exportSnapshot()).includes('daily-reminder'), false);
+
+  store.setDailyReminder(null);
+  assert.equal(store.getDailyReminder(), null);
+  assert.throws(() => store.setDailyReminder({ hour: 24, minute: 0 }), ProgressStorageError);
+
+  backend.put('preference', 'daily-reminder', '{broken', 43);
+  assert.throws(() => store.getDailyReminder(), ProgressStorageError);
+  backend.put('preference', 'daily-reminder', '{"hour":24,"minute":0}', 44);
+  assert.throws(() => store.getDailyReminder(), ProgressStorageError);
+});
+
 test('invalid auto-next preferences and reading URLs fail with storage errors', () => {
   const backend = new MemoryBackend();
   const store = new ProgressStore(backend);

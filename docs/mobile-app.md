@@ -188,6 +188,21 @@ không phải bảo đảm chỉ mất tối đa 5 giây tiến độ sau mọi 
   không tải website hay gửi analytics.
 - App không xin quyền microphone. Nó chỉ phát audio hiện có.
 
+### Chia sẻ và lời nhắc hằng ngày
+
+- Chia sẻ ứng dụng mở trang chọn liên kết App Store hoặc Google Play. Chia sẻ một
+  bài kinh hoặc bản audio chỉ gửi URL công khai của bài; bản audio kèm tên phiên
+  bản. Không gửi tiến độ, ghi chú hay dữ liệu cá nhân qua nút chia sẻ này.
+- Ghi chú vẫn riêng tư trên máy. Chỉ tệp sao lưu do người dùng chủ động xuất mới
+  có nội dung ghi chú.
+- Lời nhắc mặc định tắt. Khi bật, người đọc chọn một giờ địa phương (07:30, 12:30
+  hoặc 20:30); app lên lịch thông báo cục bộ, không dùng thông báo đẩy từ máy chủ
+  và không gửi dữ liệu ra mạng. Hệ điều hành giao thông báo theo cơ chế best-effort,
+  không phải báo thức chính xác.
+- Nội dung lời nhắc theo ngôn ngữ giao diện. Chạm vào lời nhắc mở bài nghe gần nhất;
+  nếu chưa có lịch sử nghe, app mở gợi ý đọc hôm nay. App không tự phát audio —
+  người đọc chọn nghe sau khi mở bài. Cài đặt lời nhắc không nằm trong bản sao lưu.
+
 ### Sao lưu thủ công
 
 App có thể xuất tiến độ, dấu trang và ghi chú thành tệp JSON qua bảng chia sẻ của hệ

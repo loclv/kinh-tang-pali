@@ -5,14 +5,14 @@ import Slider from '@react-native-community/slider';
 import type { usePlayback } from './usePlayback';
 import { colors } from './theme';
 import { Button, clock, Icon, IconButton, ui } from './ui';
-import { trackKey } from '../../../src/lib/native/protocol';
+import { trackKey, type NativeTrack } from '../../../src/lib/native/protocol';
 import { SeekInteraction } from './seek-interaction';
 import { useLanguage } from './LanguageProvider';
 import { formatNumber, localizeAudioVersionMetadata, translateError } from './localization';
 
 export type Playback = ReturnType<typeof usePlayback> & { queueNotice?: string | null };
-export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction }: {
-  visible: boolean; onClose(): void; playback: Playback; onRead(url: string): void; onInteraction(): void;
+export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction, onShare }: {
+  visible: boolean; onClose(): void; playback: Playback; onRead(url: string): void; onInteraction(): void; onShare?(track: NativeTrack): void;
 }) {
   const { language, t } = useLanguage();
   const [dragging, setDragging] = useState(false);
@@ -27,7 +27,7 @@ export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction 
   const audioVersion = localizeAudioVersionMetadata(language, track.version);
   return <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
     <SafeAreaView style={ui.page}>
-      <View style={styles.header}><Text style={ui.eyebrow}>{t('player.listening')}</Text><IconButton icon="chevron-down-outline" label={t('player.collapse')} onPress={onClose} /></View>
+      <View style={styles.header}><Text style={ui.eyebrow}>{t('player.listening')}</Text>{onShare && <IconButton icon="share-outline" label={t('player.shareTrack')} onPress={() => onShare(track)} />}<IconButton icon="chevron-down-outline" label={t('player.collapse')} onPress={onClose} /></View>
       <ScrollView contentContainerStyle={[ui.content, styles.content]}>
         <View style={styles.titles}>
           <Text style={ui.eyebrow}>{track.uid.toUpperCase()} · {track.version.kind === 'sutta' ? t('player.suttaText') : t('player.explanation')}</Text>
@@ -70,7 +70,7 @@ export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction 
             <Icon name="play-skip-forward-outline" size={20} />
             <View style={ui.grow}><Text style={ui.body}>{t('player.autoNext')}</Text>
               <Text style={ui.small}>{status.queueRemaining
-                ? t('player.autoNextQueued', { count: formatNumber(status.queueRemaining, language), state: status.autoNext ? t('player.autoNextEnabled') : t('player.autoNextPaused') })
+                ? t('player.autoNextQueued', { count: formatNumber(status.queueRemaining, language) })
                 : t('player.autoNextHint')}</Text>
             </View>
           </View>
@@ -99,14 +99,15 @@ export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction 
         </View>}
         <ListeningSaveNotice playback={playback} />
         <View style={styles.rateControls}>
-          <View style={styles.rateStatus}>
-            <Icon name="time-outline" size={16} />
-            <Text accessibilityLiveRegion="polite" style={ui.small}>{t('player.rateSelected', { rate: status.rate })}</Text>
+          <View style={styles.rateHeader}>
+            <Icon name="speedometer-outline" size={17} />
+            <Text style={ui.small}>{t('player.rateGroup')}</Text>
           </View>
           <View style={styles.rates} accessibilityRole="group" accessibilityLabel={t('player.rateGroup')}>
             {[0.85, 1, 1.15, 1.25, 1.5].map(rate => {
               const selected = rate === status.rate;
               return <Pressable key={rate} accessibilityRole="button" accessibilityLabel={t('player.rate', { rate })}
+                accessibilityState={{ selected }}
                 onPress={() => playback.setRate(rate)} style={[styles.rate, selected && styles.activeRate]}>
                 <Text style={[ui.small, selected && { color: colors.accent, fontWeight: '600' }]}>{rate}×</Text>
               </Pressable>;
@@ -168,7 +169,7 @@ const styles = StyleSheet.create({
   play: { height: 72, width: 72, borderRadius: 36, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
   skip: { minWidth: 60, minHeight: 60, alignItems: 'center', justifyContent: 'center', gap: 4 },
   rateControls: { gap: 6 },
-  rateStatus: { minHeight: 32, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6 },
+  rateHeader: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 8 },
   rates: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 },
   autoNextRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, backgroundColor: colors.soft, borderRadius: 4 },
   autoNextInfo: { flex: 1, minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 10 },

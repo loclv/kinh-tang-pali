@@ -5,10 +5,15 @@ import App from '../App';
 import { openProgressStore } from '../src/storage';
 import { usePlayback } from '../src/usePlayback';
 import { localizeAudioVersionMetadata, translate } from '../src/localization';
+import * as ReminderNotifications from '../src/daily-reminder-notifications';
+import { formatDailyReminderTime } from '../src/daily-reminder';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { OfflineTextDatabase } from '../src/offline-text-database';
+import { dailyReadingForDate } from '../src/daily-reading';
+import { catalogTitle } from '../src/offline-database-core';
+import { track } from '../../../tests/helpers/mobile';
 
 jest.mock('../src/storage', () => ({ openProgressStore: jest.fn() }));
 jest.mock('../src/usePlayback', () => ({ usePlayback: jest.fn() }));
@@ -28,6 +33,8 @@ const mockStore: Record<string, jest.Mock> = {
   saveReading: jest.fn(),
   getAutoNext: jest.fn(() => true),
   setAutoNext: jest.fn(),
+  getDailyReminder: jest.fn(() => null),
+  setDailyReminder: jest.fn(),
   exportSnapshot: jest.fn(() => ({})),
   importSnapshot: jest.fn(() => ({ readings: 0, listenings: 0, bookmarks: 0, notes: 0 })),
 };
@@ -59,6 +66,12 @@ const mockPlayback = {
 beforeEach(() => {
   jest.spyOn(Linking, 'getInitialURL').mockResolvedValue(null);
   mockStore.getAppLanguage.mockReturnValue('en');
+  mockStore.getDailyReminder.mockReturnValue(null);
+  mockStore.setDailyReminder.mockReset();
+  (ReminderNotifications.scheduleDailyReminderNotification as jest.Mock).mockReset().mockResolvedValue({ status: 'scheduled', identifier: 'mock-reminder' });
+  (ReminderNotifications.cancelDailyReminderNotifications as jest.Mock).mockReset().mockResolvedValue(undefined);
+  (ReminderNotifications.getLastDailyReminderResponse as jest.Mock).mockReset().mockResolvedValue(null);
+  (ReminderNotifications.addDailyReminderResponseListener as jest.Mock).mockReset().mockReturnValue({ remove: jest.fn() });
   Object.assign(mockPlayback, {
     track: null,
     status: { position: 0, duration: 0, playing: false, loading: false, rate: 1,
@@ -109,6 +122,221 @@ test('settings saves a language choice before the interface changes', async () =
   expect(mockStore.setAppLanguage).toHaveBeenCalledWith('vi');
   await waitFor(() => expect(view.getByText(translate('vi', 'settings.title'))).toBeTruthy());
   await view.unmount();
+});
+
+test('daily reminder is opt-in, schedules a local time, and can be turned off', async () => {
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  const name = translate('en', 'settings.reminderToggle');
+  const control = view.getByRole('switch', { name });
+  expect(control.props.value).toBe(false);
+  expect(view.getByText(translate('en', 'settings.reminderLocal'))).toBeTruthy();
+
+  await fireEvent(control, 'valueChange', true);
+  const evening = view.getByRole('radio', { name: `${translate('en', 'reminder.evening')} ${formatDailyReminderTime({ hour: 20, minute: 30 }, 'en')}` });
+  await fireEvent.press(evening);
+  await waitFor(() => expect(mockStore.setDailyReminder).toHaveBeenCalledWith(expect.objectContaining({ hour: 20, minute: 30 })));
+  expect(ReminderNotifications.scheduleDailyReminderNotification).toHaveBeenCalledWith(expect.objectContaining({ hour: 20, minute: 30 }), 'en', true);
+  expect(view.getByRole('switch', { name }).props.value).toBe(true);
+  expect(view.getByText(translate('en', 'settings.reminderAt', { time: '8:30 PM' }))).toBeTruthy();
+
+  await fireEvent(view.getByRole('switch', { name }), 'valueChange', false);
+  await waitFor(() => expect(ReminderNotifications.cancelDailyReminderNotifications).toHaveBeenCalled());
+  expect(mockStore.setDailyReminder).toHaveBeenLastCalledWith(null);
+  expect(view.getByRole('switch', { name }).props.value).toBe(false);
+  await view.unmount();
+});
+
+test('a denied reminder permission stays off and opens the app settings action', async () => {
+  const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+  (ReminderNotifications.scheduleDailyReminderNotification as jest.Mock).mockResolvedValueOnce({ status: 'permission-denied' });
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  const toggle = view.getByRole('switch', { name: translate('en', 'settings.reminderToggle') });
+  await fireEvent(toggle, 'valueChange', true);
+  await fireEvent.press(view.getByRole('radio', { name: /Morning/ }));
+
+  expect(await view.findByText(translate('en', 'settings.reminderSystemDisabled'))).toBeTruthy();
+  expect(view.getByRole('switch', { name: translate('en', 'settings.reminderToggle') }).props.value).toBe(false);
+  expect(mockStore.setDailyReminder).not.toHaveBeenCalled();
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'settings.openSystemSettings') }));
+  expect(openSettings).toHaveBeenCalledTimes(1);
+  await view.unmount();
+});
+
+test('an existing reminder reports schedule errors without mislabeling permission', async () => {
+  mockStore.getDailyReminder.mockReturnValue({ hour: 7, minute: 30 });
+  (ReminderNotifications.scheduleDailyReminderNotification as jest.Mock).mockRejectedValue(new Error('OS scheduler failed'));
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+
+  expect(await view.findByText(translate('en', 'settings.reminderScheduleFailed'))).toBeTruthy();
+  expect(view.queryByText(translate('en', 'settings.reminderSystemDisabled'))).toBeNull();
+  expect(view.getByRole('switch', { name: translate('en', 'settings.reminderToggle') }).props.value).toBe(true);
+  await view.unmount();
+});
+
+test('failed reminder preference writes restore the previous local time and schedule', async () => {
+  const previous = { hour: 7, minute: 30 };
+  mockStore.getDailyReminder.mockReturnValue(previous);
+  mockStore.setDailyReminder.mockImplementationOnce(() => { throw new Error('Disk full'); }).mockImplementationOnce(() => {});
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'settings.reminderChangeTime') }));
+  const evening = view.getByRole('radio', { name: /Evening/ });
+  await fireEvent.press(evening);
+
+  expect(await view.findByText(translate('en', 'settings.reminderScheduleFailed'))).toBeTruthy();
+  expect(mockStore.setDailyReminder).toHaveBeenNthCalledWith(1, expect.objectContaining({ hour: 20, minute: 30 }));
+  expect(mockStore.setDailyReminder).toHaveBeenNthCalledWith(2, previous);
+  expect(ReminderNotifications.cancelDailyReminderNotifications).toHaveBeenCalled();
+  expect(ReminderNotifications.scheduleDailyReminderNotification).toHaveBeenLastCalledWith(previous, 'en', false);
+  expect(view.getByText(translate('en', 'settings.reminderAt', { time: '7:30 AM' }))).toBeTruthy();
+  await view.unmount();
+});
+
+test('a failed reminder cancellation keeps the saved reminder and restores its schedule', async () => {
+  const previous = { hour: 12, minute: 30 };
+  mockStore.getDailyReminder.mockReturnValue(previous);
+  (ReminderNotifications.cancelDailyReminderNotifications as jest.Mock).mockRejectedValueOnce(new Error('OS scheduler failed'));
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  const toggle = view.getByRole('switch', { name: translate('en', 'settings.reminderToggle') });
+  await fireEvent(toggle, 'valueChange', false);
+
+  expect(await view.findByText(translate('en', 'settings.reminderScheduleFailed'))).toBeTruthy();
+  expect(view.getByRole('switch', { name: translate('en', 'settings.reminderToggle') }).props.value).toBe(true);
+  expect(mockStore.setDailyReminder).not.toHaveBeenCalled();
+  expect(ReminderNotifications.scheduleDailyReminderNotification).toHaveBeenLastCalledWith(previous, 'en', false);
+  await view.unmount();
+});
+
+test('a reminder opens the latest listened sutta without starting audio automatically', async () => {
+  const savedTrack = track('mn2');
+  mockStore.listListenings.mockReturnValue([{ track: savedTrack, position: 40, duration: savedTrack.version.duration_seconds,
+    rate: 1, completed: false, updatedAt: 1_800_000_000_000 }]);
+  (ReminderNotifications.getLastDailyReminderResponse as jest.Mock).mockResolvedValue({
+    identifier: 'reminder-1', date: 1_800_000_000_000,
+    data: { kind: 'daily-sutta-reminder', language: 'en', hour: 20, minute: 30 },
+  });
+  const view = await render(<App />);
+  expect(await view.findByRole('header', { name: 'All the Defilements' })).toBeTruthy();
+  expect(mockPlayback.playTrack).not.toHaveBeenCalled();
+  await view.unmount();
+});
+
+test('a reminder without listening history opens the current daily reading and waits for a play tap', async () => {
+  (ReminderNotifications.getLastDailyReminderResponse as jest.Mock).mockResolvedValue({
+    identifier: 'reminder-daily', date: 1_800_000_000_001,
+    data: { kind: 'daily-sutta-reminder', language: 'en', hour: 7, minute: 30 },
+  });
+  const database = new OfflineTextDatabase();
+  const item = dailyReadingForDate(await database.getCatalog(), new Date(), 'en');
+  expect(item).toBeTruthy();
+  const view = await render(<App />);
+  expect(await view.findByRole('header', { name: catalogTitle(item!, 'en') })).toBeTruthy();
+  expect(mockPlayback.playTrack).not.toHaveBeenCalled();
+  await view.unmount();
+});
+
+test('a reminder explains when neither listening history nor a daily offline sutta is available', async () => {
+  const getCatalog = jest.spyOn(OfflineTextDatabase.prototype, 'getCatalog').mockResolvedValue({
+    schemaVersion: 1, sourceCommit: 'test', documentCount: 0, segmentCount: 0,
+    collections: [],
+  });
+  const alert = jest.spyOn(Alert, 'alert');
+  (ReminderNotifications.getLastDailyReminderResponse as jest.Mock).mockResolvedValue({
+    identifier: 'reminder-empty', date: 1_800_000_000_002,
+    data: { kind: 'daily-sutta-reminder', language: 'en', hour: 7, minute: 30 },
+  });
+  const view = await render(<App />);
+  await waitFor(() => expect(alert).toHaveBeenCalledWith(
+    translate('en', 'reminder.openFailedTitle'), translate('en', 'reminder.openFailedBody'),
+  ));
+  await view.unmount();
+  getCatalog.mockRestore();
+});
+
+test('app and library share actions send public links through the native share sheet', async () => {
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.shareApp') }));
+  expect(share).toHaveBeenLastCalledWith({
+    title: translate('en', 'app.name'),
+    message: `${translate('en', 'share.appMessage')}\nhttps://streamentry.github.io/kinh-tang-pali/app/`,
+  });
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  const title = 'The Root of All Things';
+  await fireEvent.press(await view.findByRole('button', { name: translate('en', 'share.suttaFor', { title }) }));
+  expect(share).toHaveBeenLastCalledWith({
+    title,
+    message: `${title}\nhttps://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/`,
+  });
+  await view.unmount();
+  share.mockRestore();
+});
+
+test('daily, home, bookmark, and recent cards all share canonical public sutta links', async () => {
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
+  const page = 'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/';
+  const saved = { ...track('mn2'), title: 'Kinh mn2' };
+  mockStore.listReadings.mockReturnValue([{ pageUrl: page, title: 'Kinh mn1', uid: 'mn1', segmentId: 'mn1:1.2',
+    segmentOffset: 0, scrollRatio: 0.4, mode: 'en', column: 'english', textSize: 1, updatedAt: 1_800_000_000_000 }]);
+  mockStore.listListenings.mockReturnValue([{ track: saved, position: 20, duration: 120, rate: 1,
+    completed: false, updatedAt: 1_800_000_000_000 }]);
+  mockStore.getBookmarks.mockReturnValue([{ pageUrl: page, title: 'Kinh mn1', uid: 'mn1', updatedAt: 1_800_000_000_000 }]);
+  const view = await render(<App />);
+
+  const daily = await view.findByRole('button', { name: /Read today's/ });
+  const dailyLabel = String(daily.props.accessibilityLabel);
+  const dailyTitle = dailyLabel.split(': ').slice(1).join(': ');
+  const dailyUid = dailyLabel.match(/(?:DN|MN|SN|AN|KN)[0-9][a-z0-9.]*/i)?.[0];
+  expect(dailyUid).toBeTruthy();
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'share.suttaFor', { title: dailyTitle }) }));
+  expect(share).toHaveBeenLastCalledWith({
+    title: dailyTitle,
+    message: `${dailyTitle}\nhttps://streamentry.github.io/kinh-tang-pali/sutta/${dailyUid!.slice(0, 2).toLowerCase()}/${dailyUid!.toLowerCase()}/`,
+  });
+
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'share.suttaFor', { title: 'The Root of All Things' }) }));
+  expect(share).toHaveBeenLastCalledWith({ title: 'The Root of All Things', message: `The Root of All Things\n${page}` });
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'share.audioFor', { title: 'All the Defilements' }) }));
+  expect(share).toHaveBeenLastCalledWith({
+    title: 'All the Defilements',
+    message: `All the Defilements\n${localizeAudioVersionMetadata('en', saved.version).label}\nhttps://streamentry.github.io/kinh-tang-pali/sutta/mn/mn2/`,
+  });
+
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.saved') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'share.suttaFor', { title: 'The Root of All Things' }) }));
+  expect(share).toHaveBeenLastCalledWith({ title: 'The Root of All Things', message: `The Root of All Things\n${page}` });
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'saved.recent') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'share.suttaFor', { title: 'The Root of All Things' }) }));
+  expect(share).toHaveBeenLastCalledWith({ title: 'The Root of All Things', message: `The Root of All Things\n${page}` });
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'share.audioFor', { title: 'All the Defilements' }) }));
+  expect(share).toHaveBeenLastCalledWith(expect.objectContaining({
+    title: 'All the Defilements', message: expect.stringContaining('/sutta/mn/mn2/'),
+  }));
+  await view.unmount();
+  share.mockRestore();
+});
+
+test('sharing from the private note editor shares only the public sutta page', async () => {
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
+  const privateBody = 'Keep this private reflection out of the share sheet.';
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'notes.add') }));
+  await fireEvent.changeText(view.getByLabelText(translate('en', 'notes.placeholder')), privateBody);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'notes.sharePage') }));
+
+  expect(share).toHaveBeenLastCalledWith({
+    title: 'The Root of All Things',
+    message: 'The Root of All Things\nhttps://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/',
+  });
+  expect(JSON.stringify(share.mock.calls)).not.toContain(privateBody);
+  await view.unmount();
+  share.mockRestore();
 });
 
 test('changing the app language to English changes library titles and opens English text', async () => {

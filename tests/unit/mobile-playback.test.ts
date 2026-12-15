@@ -273,10 +273,29 @@ test('replaying the current ready track updates its queue without recreating its
   const current = track('mn1');
   controller.playTrack(current); await load(players[0]);
   const calls = players[0].playCalls;
-  controller.playTrack(current, undefined, [track('mn2')]);
+  controller.playTrack(current, undefined, [track('mn2')], [track('mn0')]);
   assert.equal(players.length, 1);
   assert.equal(controller.getSnapshot().status.queueRemaining, 1);
+  assert.equal(controller.getSnapshot().status.previousAvailable, true);
   assert.equal(players[0].playCalls, calls + 1);
+});
+
+test('manual next and previous keep a deliberately paused queue paused', async t => {
+  const { controller, players } = harness(); t.after(controller.dispose);
+  const previous = track('mn1'), current = track('mn2'), next = track('mn3');
+  controller.playTrack(current, undefined, [next], [previous]); await load(players[0]);
+  controller.pause();
+  assert.equal(controller.getSnapshot().status.playing, false);
+
+  assert.equal(controller.nextTrack(), true);
+  await load(players[1]);
+  assert.equal(players[1].playCalls, 0);
+  assert.equal(controller.getSnapshot().status.playing, false);
+
+  assert.equal(controller.previousTrack(), true);
+  await load(players[2]);
+  assert.equal(players[2].playCalls, 0);
+  assert.equal(controller.getSnapshot().status.playing, false);
 });
 
 test('rate failures during an interruption or direct speed change release the player', async t => {

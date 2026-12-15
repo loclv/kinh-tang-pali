@@ -27,8 +27,10 @@ export function Button({ children, onPress, icon, secondary = false, disabled = 
     <Text style={[ui.buttonText, secondary && { color: colors.accent }]}>{children}</Text>
   </Pressable>;
 }
-export function Section({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
-  return <View style={ui.section}><View style={ui.sectionHeading}><Text accessibilityRole="header" style={ui.sectionTitle}>{title}</Text>{action}</View>{children}</View>;
+export function Section({ title, children, action, icon }: { title: string; children: ReactNode; action?: ReactNode; icon?: IconName }) {
+  return <View style={ui.section}><View style={ui.sectionHeading}>
+    <View style={ui.sectionTitleGroup}>{icon && <Icon name={icon} size={18} />}<Text accessibilityRole="header" style={ui.sectionTitle}>{title}</Text></View>{action}
+  </View>{children}</View>;
 }
 
 export function InfoRow({ icon, children }: { icon: IconName; children: ReactNode }) {
@@ -65,6 +67,7 @@ export const ui = StyleSheet.create({
   small: { fontSize: 13, lineHeight: 20, color: colors.muted },
   section: { gap: 12 },
   sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  sectionTitleGroup: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   sectionTitle: { fontFamily: fonts.serif, fontSize: 21, lineHeight: 30, color: colors.ink },
   button: { backgroundColor: colors.accent, minHeight: 48, paddingVertical: 12, paddingHorizontal: 18, borderRadius: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   secondary: { backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.line },

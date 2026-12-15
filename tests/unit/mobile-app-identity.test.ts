@@ -137,11 +137,15 @@ test('app config validates variants, build numbers, and local HTTP release bound
   assert.equal(defaults.ios?.infoPlist?.ITSAppUsesNonExemptEncryption, false);
   assert.equal(defaults.android?.package, 'io.github.streamentry.kinhtangpali');
   assert.equal(defaults.android?.versionCode, 1);
-  assert.deepEqual(defaults.android?.blockedPermissions, ['android.permission.RECORD_AUDIO']);
+  assert.deepEqual(defaults.android?.blockedPermissions, [
+    'android.permission.RECORD_AUDIO',
+    'com.google.android.c2dm.permission.RECEIVE',
+  ]);
   const audioPlugin = defaults.plugins?.find((plugin: unknown) => Array.isArray(plugin) && plugin[0] === 'expo-audio') as
     [string, { enableBackgroundPlayback?: boolean; recordAudioAndroid?: boolean }] | undefined;
   assert.equal(audioPlugin?.[1].enableBackgroundPlayback, true);
   assert.equal(audioPlugin?.[1].recordAudioAndroid, false);
+  assert.ok(defaults.plugins?.includes('./plugins/withLocalNotificationsOnly.cjs'));
 
   const localHttp = createAppConfig(appConfigEnvironment({
     EXPO_PUBLIC_SITE_URL: 'http://127.0.0.1:8081/kinh-tang-pali/', APP_BUILD_NUMBER: '9',

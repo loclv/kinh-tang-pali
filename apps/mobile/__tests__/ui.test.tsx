@@ -29,10 +29,10 @@ test('disabled icon and text buttons are not actionable and secondary buttons ke
 test('icons, section headings, information rows, and empty states render their content', async () => {
   const view = await render(<>
     <Icon name="book-outline" />
-    <Section title="Reading"><InfoRow icon="time-outline">Five minutes</InfoRow></Section>
+    <Section title="Reading" icon="book-outline"><InfoRow icon="time-outline">Five minutes</InfoRow></Section>
     <EmptyState icon="bookmark-outline" title="Nothing saved">Save a passage to find it here.</EmptyState>
   </>);
-  expect(view.getByTestId('icon-book-outline')).toBeTruthy();
+  expect(view.getAllByTestId('icon-book-outline').length).toBeGreaterThanOrEqual(2);
   expect(view.getByRole('header', { name: 'Reading' })).toBeTruthy();
   expect(view.getByText('Five minutes')).toBeTruthy();
   expect(view.getByText('Nothing saved')).toBeTruthy();

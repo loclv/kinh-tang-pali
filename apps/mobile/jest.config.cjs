@@ -14,9 +14,10 @@ module.exports = {
     '<rootDir>/App.tsx',
     '<rootDir>/index.ts',
     '<rootDir>/src/**/*.{ts,tsx}',
+    '<rootDir>/plugins/**/*.cjs',
     '!<rootDir>/src/offline-database.generated.ts',
     '!<rootDir>/src/offline-data/**',
   ],
   coverageDirectory: '<rootDir>/coverage',
-  coverageReporters: ['text', 'lcov'],
+  coverageReporters: ['text', 'lcov', 'json'],
 };

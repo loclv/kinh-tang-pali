@@ -9,6 +9,7 @@ import {
   type ReadingPosition,
 } from '../../../src/lib/native/protocol';
 import type { AppLanguage } from './localization';
+import { isDailyReminderTime, type DailyReminderTime } from './daily-reminder';
 
 export type RecordKind = 'reading' | 'listening' | 'bookmark' | 'note' | 'preference';
 
@@ -149,6 +150,27 @@ export class ProgressStore {
 
   setAutoNext(enabled: boolean): void {
     this.backend.put('preference', 'auto-next', JSON.stringify(enabled), this.now());
+  }
+
+  getDailyReminder(): DailyReminderTime | null {
+    const value = this.backend.get('preference', 'daily-reminder');
+    if (value === null) return null;
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (!isDailyReminderTime(parsed)) throw new Error('Invalid daily reminder preference');
+      return parsed;
+    } catch (cause) {
+      throw new ProgressStorageError('Không đọc được giờ nhắc. Dữ liệu gốc vẫn được giữ lại.', { cause });
+    }
+  }
+
+  setDailyReminder(time: DailyReminderTime | null): void {
+    if (time === null) {
+      this.backend.delete('preference', 'daily-reminder');
+      return;
+    }
+    if (!isDailyReminderTime(time)) throw new ProgressStorageError('Giờ nhắc hằng ngày không hợp lệ.');
+    this.backend.put('preference', 'daily-reminder', JSON.stringify(time), this.now());
   }
 
   private key(pageUrl: string) {

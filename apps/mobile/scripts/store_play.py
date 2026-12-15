@@ -35,8 +35,8 @@ LOCALES = {"vi": "vi", "en": "en-US"}  # app-identity key -> Play language
 BASE = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{PACKAGE}"
 UPLOAD = f"https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/{PACKAGE}"
 RELEASE_NOTES = {
-    "vi": "English mở bản Anh có sẵn theo mặc định; tiếng Việt mở Việt 2026. Giao diện tự nhận diện lần đầu.",
-    "en-US": "English now opens available English passages by default; Vietnamese opens Việt 2026. The interface detects your device language on first launch.",
+    "vi": "Đọc và tìm kinh ngoại tuyến bằng English hoặc Việt 2026. Chia sẻ bài kinh, lưu ghi chú riêng và hẹn lời nhắc hằng ngày.",
+    "en-US": "Read and search offline in English or Vietnamese 2026. Share suttas, keep private notes, and set a quiet daily reminder.",
 }
 _token: dict = {}
 

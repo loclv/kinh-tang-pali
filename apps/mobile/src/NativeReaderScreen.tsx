@@ -34,6 +34,7 @@ interface NativeReaderProps {
   onReading(position: ReadingPosition): boolean;
   onNavigation(back: boolean): void;
   onAudio(track: NativeTrack): void;
+  onShare?(url: string, title: string, detail?: string): void;
   onError(message: string): void;
 }
 
@@ -403,18 +404,23 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
         const statusIconName = language === 'en'
           ? item.hasEnglishText ? 'checkmark-circle-outline' : 'alert-circle-outline'
           : statusIcon[item.status] ?? 'document-outline';
-        return <Pressable accessibilityRole="button" accessibilityLabel={`${t('common.open')} ${item.uid.toUpperCase()} ${title}`}
-          onPress={() => void openDocument(item.collection, item.uid)} style={({ pressed }) => [styles.suttaRow, pressed && ui.pressed]}>
-          <View style={styles.rowMeta}><Text style={ui.eyebrow}>{item.uid.toUpperCase()}</Text>
-            {query.trim() && <Text style={ui.small}>{collectionLabel(item.collection)}</Text>}
-          </View>
-          <View style={ui.grow}><Text style={styles.suttaTitle}>{title}</Text>
-            <View style={styles.suttaMeta}><Text style={ui.small}>{t('library.segments', { count: formatNumber(item.segmentCount, language) })}</Text>
-              <View style={styles.statusMeta}><Icon name={statusIconName} color={colors.muted} size={14} /><Text style={ui.small}>{statusLabel}</Text></View>
+        const itemUrl = new URL(`sutta/${item.collection}/${item.uid}/`, props.siteUrl).href;
+        return <View style={styles.suttaRow}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${t('common.open')} ${item.uid.toUpperCase()} ${title}`}
+            onPress={() => void openDocument(item.collection, item.uid)} style={({ pressed }) => [styles.suttaMain, pressed && ui.pressed]}>
+            <View style={styles.rowMeta}><Text style={ui.eyebrow}>{item.uid.toUpperCase()}</Text>
+              {query.trim() && <Text style={ui.small}>{collectionLabel(item.collection)}</Text>}
             </View>
-          </View>
-          <Icon name="chevron-forward-outline" size={18} />
-        </Pressable>;
+            <View style={ui.grow}><Text style={styles.suttaTitle}>{title}</Text>
+              <View style={styles.suttaMeta}><Text style={ui.small}>{t('library.segments', { count: formatNumber(item.segmentCount, language) })}</Text>
+                <View style={styles.statusMeta}><Icon name={statusIconName} color={colors.muted} size={14} /><Text style={ui.small}>{statusLabel}</Text></View>
+              </View>
+            </View>
+            <Icon name="chevron-forward-outline" size={18} />
+          </Pressable>
+          {props.onShare && <IconButton icon="share-outline" label={t('share.suttaFor', { title })}
+            onPress={() => props.onShare?.(itemUrl, title)} />}
+        </View>;
       }} />
   </View>;
 
@@ -506,13 +512,18 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
           <InfoRow icon="cloud-outline">{t('reader.audioNeedsInternet')}</InfoRow>
           {audioVersions.map(version => {
             const audioVersion = localizeAudioVersionMetadata(language, version);
+            const pageUrl = new URL(`sutta/${document.collection}/${document.uid}/`, props.siteUrl).href;
             return <View key={version.id} style={[ui.card, styles.audioVersion]}>
-              <Pressable accessibilityRole="button" accessibilityLabel={t('reader.playVersion', { version: audioVersion.label })} onPress={() => void startAudio(version.id)}
-                style={({ pressed }) => [styles.audioChoice, pressed && ui.pressed]}>
-                <Icon name="play-circle-outline" size={22} />
-                <View style={ui.grow}><Text style={ui.body}>{audioVersion.label}</Text>
-                  <Text style={ui.small}>{clock(version.duration_seconds)} · {version.review_status === 'pending' ? t('reader.pendingReview') : t('reader.reviewed')}</Text></View>
-              </Pressable>
+              <View style={styles.audioChoiceRow}>
+                <Pressable accessibilityRole="button" accessibilityLabel={t('reader.playVersion', { version: audioVersion.label })} onPress={() => void startAudio(version.id)}
+                  style={({ pressed }) => [styles.audioChoice, pressed && ui.pressed]}>
+                  <Icon name="play-circle-outline" size={22} />
+                  <View style={ui.grow}><Text style={ui.body}>{audioVersion.label}</Text>
+                    <Text style={ui.small}>{clock(version.duration_seconds)} · {version.review_status === 'pending' ? t('reader.pendingReview') : t('reader.reviewed')}</Text></View>
+                </Pressable>
+                {props.onShare && <IconButton icon="share-outline" label={t('share.audioFor', { title: `${documentTitle(document, language)} · ${audioVersion.label}` })}
+                  onPress={() => props.onShare?.(pageUrl, documentTitle(document, language), audioVersion.label)} />}
+              </View>
               <Pressable accessibilityRole="button" accessibilityLabel={expandedAudioVersion === version.id
                 ? t('reader.hideAudioInfo', { version: audioVersion.label }) : t('reader.showAudioInfo', { version: audioVersion.label })}
                 accessibilityState={{ expanded: expandedAudioVersion === version.id }} onPress={() => setExpandedAudioVersion(current => current === version.id ? null : version.id)}
@@ -571,8 +582,9 @@ const styles = StyleSheet.create({
   collectionLabelSelected: { color: colors.accent },
   searching: { flexDirection: 'row', justifyContent: 'center', gap: 8, paddingVertical: 8 },
   listContent: { paddingHorizontal: 16, paddingBottom: 24 },
-  suttaRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 10, paddingVertical: 10,
+  suttaRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  suttaMain: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 12 },
   rowMeta: { width: 54, gap: 2 },
   suttaMeta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 10 },
   statusMeta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
@@ -611,7 +623,8 @@ const styles = StyleSheet.create({
   comment: { color: colors.muted, fontSize: 13, lineHeight: 21, paddingLeft: 10, borderLeftWidth: 2, borderColor: colors.line },
   audioHeader: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, borderBottomWidth: 1, borderColor: colors.line },
   audioVersion: { gap: 8, padding: 12 },
-  audioChoice: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  audioChoiceRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  audioChoice: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 },
   audioInfo: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
   close: { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
 });
