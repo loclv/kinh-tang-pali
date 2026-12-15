@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { colors, fonts } from './theme';
 import { numberLocale } from './localization';
@@ -14,7 +14,7 @@ export function IconButton({ icon, label, onPress, disabled, selected }: {
 }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label}
     accessibilityState={{ disabled: Boolean(disabled), selected: Boolean(selected) }}
-    disabled={disabled} onPress={onPress} style={({ pressed }) => [ui.iconButton, pressed && ui.pressed]}>
+    disabled={disabled} onPress={onPress} style={({ pressed }) => pressFeedback(ui.iconButton, pressed)}>
     <Icon name={icon} color={disabled ? colors.border : colors.accent} />
   </Pressable>;
 }
@@ -22,7 +22,7 @@ export function Button({ children, onPress, icon, secondary = false, disabled = 
   children: string; onPress: () => void; icon?: IconName; secondary?: boolean; disabled?: boolean; accessibilityLabel?: string;
 }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? children} accessibilityState={{ disabled }} disabled={disabled}
-    onPress={onPress} style={({ pressed }) => [ui.button, secondary && ui.secondary, pressed && ui.pressed]}>
+    onPress={onPress} style={({ pressed }) => pressFeedback([ui.button, secondary && ui.secondary], pressed)}>
     {icon && <Icon name={icon} color={secondary ? colors.accent : colors.onAccent} size={20} />}
     <Text style={[ui.buttonText, secondary && { color: colors.accent }]}>{children}</Text>
   </Pressable>;
@@ -86,3 +86,8 @@ export const ui = StyleSheet.create({
   warningText: { color: colors.warning, fontSize: 14, lineHeight: 22 },
   divider: { borderBottomColor: colors.line, borderBottomWidth: 1 },
 });
+
+/** Shared visible tap feedback for the app's native controls. */
+export function pressFeedback(base: StyleProp<ViewStyle>, pressed: boolean): StyleProp<ViewStyle> {
+  return pressed ? [base, ui.pressed] : base;
+}

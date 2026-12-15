@@ -1,6 +1,6 @@
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
-import { Button, dateLabel, EmptyState, Icon, IconButton, InfoRow, ProgressBar, Section, clock } from '../src/ui';
+import { Button, dateLabel, EmptyState, Icon, IconButton, InfoRow, pressFeedback, ProgressBar, Section, clock, ui } from '../src/ui';
 import { LanguageProvider } from '../src/LanguageProvider';
 
 test('icon buttons expose a clear accessible name, selected state, and one press action', async () => {
@@ -58,8 +58,15 @@ test('time labels handle ordinary, long, negative, and non-finite values', () =>
 test('date labels support both UI locales and plain buttons use their visible text as the accessible name', async () => {
   expect(dateLabel(Date.UTC(2026, 0, 2), 'en')).toBeTruthy();
   expect(dateLabel(Date.UTC(2026, 0, 2), 'vi')).toBeTruthy();
+  expect(dateLabel(Date.UTC(2026, 0, 2))).toBeTruthy();
   const onPress = jest.fn();
   const view = await render(<Button onPress={onPress}>Continue</Button>);
   await fireEvent.press(view.getByRole('button', { name: 'Continue' }));
   expect(onPress).toHaveBeenCalledTimes(1);
+});
+
+test('shared press feedback has a quiet resting state and visible pressed state', () => {
+  const base = { minHeight: 44 };
+  expect(pressFeedback(base, false)).toBe(base);
+  expect(pressFeedback(base, true)).toEqual([base, ui.pressed]);
 });

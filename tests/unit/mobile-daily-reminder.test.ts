@@ -13,6 +13,18 @@ import {
   type DailyReminderRequest,
   type ScheduledReminder,
 } from '../../apps/mobile/src/daily-reminder';
+import { latestReminderTarget } from '../../apps/mobile/src/daily-reading';
+
+const siteUrl = 'https://streamentry.github.io/kinh-tang-pali/';
+const savedReading = (uid: string, updatedAt: number) => ({
+  pageUrl: new URL(`sutta/mn/${uid}/`, siteUrl).href,
+  uid, title: uid, segmentId: '1.2', segmentOffset: 0.25, scrollRatio: 0.4,
+  mode: 'vi' as const, column: 'vi' as const, textSize: 1, updatedAt,
+});
+const savedListening = (uid: string, updatedAt: number) => ({
+  track: { uid, title: uid, pageUrl: new URL(`sutta/mn/${uid}/`, siteUrl).href, version: {} as never },
+  position: 20, duration: 60, rate: 1, completed: false, updatedAt,
+});
 
 function reminderPort(initialPermission = { granted: true, canAskAgain: true }, requestResult = initialPermission) {
   let permission = { ...initialPermission };
@@ -70,13 +82,37 @@ test('notification payload validation rejects foreign and malformed data', () =>
 test('notification content is concise, bilingual and opens a generic daily-sutta route', () => {
   const english = createDailyReminderRequest({ hour: 7, minute: 30 }, 'en');
   const vietnamese = createDailyReminderRequest({ hour: 20, minute: 30 }, 'vi');
-  assert.equal(english.content.title, 'A quiet moment, whenever you are ready');
-  assert.match(english.content.body, /read a little or listen again/i);
-  assert.equal(vietnamese.content.title, 'Một khoảng lặng, khi bạn sẵn lòng');
-  assert.match(vietnamese.content.body, /đọc đôi dòng hoặc nghe lại/i);
+  assert.equal(english.content.title, 'Your sutta is still here');
+  assert.match(english.content.body, /read one passage or listen again/i);
+  assert.match(english.content.body, /nothing to catch up on/i);
+  assert.equal(vietnamese.content.title, 'Bài kinh vẫn ở đây');
+  assert.match(vietnamese.content.body, /đọc một đoạn hoặc nghe lại/i);
+  assert.match(vietnamese.content.body, /không cần vội/i);
   assert.deepEqual(english.content.data, { kind: DAILY_REMINDER_KIND, language: 'en', hour: 7, minute: 30 });
   assert.equal(english.content.sound, false);
   assert.deepEqual(english.trigger, { type: 'daily', hour: 7, minute: 30, channelId: 'daily-practice', delivery: 'bestEffort' });
+});
+
+test('reminders open the most recently read or listened sutta and restore reading position', () => {
+  const reading = savedReading('mn1', 300);
+  const olderReading = savedReading('mn4', 100);
+  const olderListening = savedListening('mn2', 200);
+  assert.deepEqual(latestReminderTarget([reading, olderReading], [olderListening], siteUrl, null), {
+    pageUrl: reading.pageUrl, position: reading,
+  });
+
+  const newerListening = savedListening('mn3', 400);
+  assert.deepEqual(latestReminderTarget([reading], [newerListening], siteUrl, null), {
+    pageUrl: newerListening.track.pageUrl,
+  });
+});
+
+test('reminder target ignores untrusted history, uses the daily fallback, and fails closed without one', () => {
+  const foreignReading = { ...savedReading('mn1', 900), pageUrl: 'https://example.com/sutta/mn/mn1/' };
+  const malformedListening = { ...savedListening('mn2', Number.NaN) };
+  const daily = new URL('sutta/an/an4.55/', siteUrl).href;
+  assert.deepEqual(latestReminderTarget([foreignReading], [malformedListening], siteUrl, daily), { pageUrl: daily });
+  assert.equal(latestReminderTarget([foreignReading], [malformedListening], siteUrl, 'https://example.com/sutta/mn/mn1/'), null);
 });
 
 test('enabling asks permission only after opt-in and schedules a daily reminder after grant', async () => {

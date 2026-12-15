@@ -24,6 +24,7 @@ type TestPlayback = {
   };
   persistence: { pendingCount: number; error: string | null };
   toggle: jest.Mock; skip: jest.Mock; seek: jest.Mock; setAutoNext: jest.Mock;
+  stopAfterCurrent: jest.Mock;
   previousTrack: jest.Mock; nextTrack: jest.Mock; setRate: jest.Mock; stop: jest.Mock;
   retry: jest.Mock; retrySaves: jest.Mock; flush: jest.Mock; playTrack: jest.Mock;
   queueNotice?: string | null;
@@ -39,6 +40,7 @@ function playback(overrides: Partial<TestPlayback> = {}): TestPlayback {
     },
     persistence: { pendingCount: 0, error: null },
     toggle: jest.fn(), skip: jest.fn(), seek: jest.fn(), setAutoNext: jest.fn(),
+    stopAfterCurrent: jest.fn(),
     previousTrack: jest.fn(), nextTrack: jest.fn(), setRate: jest.fn(), stop: jest.fn(),
     retry: jest.fn(), retrySaves: jest.fn(), flush: jest.fn(() => true), playTrack: jest.fn(),
   };
@@ -50,9 +52,9 @@ function playback(overrides: Partial<TestPlayback> = {}): TestPlayback {
   };
 }
 
-const renderPlayer = async (value: ReturnType<typeof playback>, onClose = jest.fn(), onRead = jest.fn(), onInteraction = jest.fn(), onShare = jest.fn()) => {
+const renderPlayer = async (value: ReturnType<typeof playback>, onClose = jest.fn(), onRead = jest.fn(), onInteraction = jest.fn(), onShare = jest.fn(), visible = true) => {
   const view = await render(<LanguageProvider store={null}>
-    <PlayerSheet visible onClose={onClose} playback={value as never} onRead={onRead} onInteraction={onInteraction} onShare={onShare} />
+    <PlayerSheet visible={visible} onClose={onClose} playback={value as never} onRead={onRead} onInteraction={onInteraction} onShare={onShare} />
   </LanguageProvider>);
   return { view, onClose, onRead, onInteraction, onShare };
 };
@@ -130,6 +132,31 @@ test('player shows media and save errors, retries them, and can stop playback', 
   expect(onClose).toHaveBeenCalled();
 });
 
+test('player can finish the current sutta instead of auto-playing the remaining queue', async () => {
+  const state = playback();
+  const { view } = await renderPlayer(state);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.endAfterSutta') }));
+  expect(state.stopAfterCurrent).toHaveBeenCalledTimes(1);
+});
+
+test('player distinguishes a waiting queue when auto-next is off', async () => {
+  const state = playback();
+  state.status.autoNext = false;
+  state.status.queueRemaining = 2;
+  const { view } = await renderPlayer(state);
+  expect(view.getByRole('switch', { name: translate('en', 'player.autoNextAccessibility') }).props.value).toBe(false);
+  expect(view.getByText(translate('en', 'player.autoNextQueued', { count: '2' }))).toBeTruthy();
+});
+
+test('player explains when the current sutta is the last one in the queue', async () => {
+  const state = playback();
+  state.status.queueRemaining = 0;
+  state.status.stopAfterCurrent = true;
+  const { view } = await renderPlayer(state);
+  expect(view.getByText(translate('en', 'player.willEndAfterSutta'))).toBeTruthy();
+  expect(view.queryByRole('button', { name: translate('en', 'player.endAfterSutta') })).toBeNull();
+});
+
 test('mini player is absent without a track and exposes pause and open actions with one', async () => {
   const empty = playback({ track: null });
   const emptyView = await render(<LanguageProvider store={null}><MiniPlayer playback={empty as never} onOpen={jest.fn()} /></LanguageProvider>);
@@ -174,4 +201,31 @@ test('loading controls remain cancellable and explanation tracks omit scripture-
   expect(view.queryByText(translate('en', 'player.sutta'))).toBeNull();
   const selectedSpeed = view.getByRole('button', { name: translate('en', 'player.rate', { rate: 1 }) });
   expect(selectedSpeed.props.accessibilityState.selected).toBe(true);
+});
+
+test('player ignores slider completion without a drag and gives pressed feedback', async () => {
+  const state = playback();
+  const { view, onInteraction } = await renderPlayer(state);
+  const slider = view.getByTestId('mock-slider');
+  await fireEvent(slider, 'slidingStart', Number.NaN);
+  await fireEvent(slider, 'slidingComplete', 35);
+  expect(state.seek).not.toHaveBeenCalled();
+  expect(onInteraction).not.toHaveBeenCalled();
+
+  const play = view.getByRole('button', { name: translate('en', 'player.play') });
+  await fireEvent(play, 'pressIn');
+  await fireEvent(play, 'pressOut');
+  expect(state.toggle).not.toHaveBeenCalled();
+});
+
+test('mini player uses a loading action label while a track is buffering', async () => {
+  const state = playback({ status: { ...playback().status, loading: true } });
+  const view = await render(<LanguageProvider store={null}><MiniPlayer playback={state as never} onOpen={jest.fn()} /></LanguageProvider>);
+  expect(view.getByRole('button', { name: translate('en', 'player.stopLoading') })).toBeTruthy();
+});
+
+test('mini player uses a play label when the track is paused and ready', async () => {
+  const state = playback();
+  const view = await render(<LanguageProvider store={null}><MiniPlayer playback={state as never} onOpen={jest.fn()} /></LanguageProvider>);
+  expect(view.getByRole('button', { name: translate('en', 'player.playAudio') })).toBeTruthy();
 });

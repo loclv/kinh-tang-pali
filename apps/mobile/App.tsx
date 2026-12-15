@@ -10,26 +10,28 @@ import {
   type NativeTrack, type PageInfo, type ReadingPosition,
 } from '../../src/lib/native/protocol';
 import { openProgressStore, type Bookmark, type ProgressStore, type SavedListening, type SavedReading, type SuttaNote } from './src/storage';
-import { resolveReadingAppLink } from './src/app-links';
+import { resolveReadingAppLink, sharePublicPage } from './src/app-links';
 import { usePlayback } from './src/usePlayback';
 import { audioCollectionFor, cachedAudioPlaylist, currentAudioPlaylist, currentAudioTrack } from './src/current-audio';
 import { NativeReaderScreen, type NativeReaderHandle } from './src/NativeReaderScreen';
 import { useOfflineTextDatabase } from './src/offline-text-database';
 import { catalogTitle, type OfflineCatalog, type OfflineCatalogItem } from './src/offline-database-core';
-import { dailyReadingForDate, localDateKey } from './src/daily-reading';
+import { dailyReadingForDate, latestReminderTarget, localDateKey } from './src/daily-reading';
 import { ListeningSaveNotice, MiniPlayer, PlayerSheet } from './src/PlayerSheet';
 import { NavigationRequests } from './src/navigation-requests';
 import { DAILY_REMINDER_PRESETS, formatDailyReminderTime, type DailyReminderTime } from './src/daily-reminder';
 import { addDailyReminderResponseListener, cancelDailyReminderNotifications, getLastDailyReminderResponse, scheduleDailyReminderNotification } from './src/daily-reminder-notifications';
-import { Button, clock, dateLabel, EmptyState, Icon, IconButton, InfoRow, ProgressBar, Section, ui, type IconName } from './src/ui';
+import { Button, clock, dateLabel, EmptyState, Icon, IconButton, InfoRow, pressFeedback, ProgressBar, Section, ui, type IconName } from './src/ui';
 import { colors } from './src/theme';
 import { LanguageProvider, useLanguage } from './src/LanguageProvider';
 import { formatNumber, localizeAudioVersionMetadata, translateError } from './src/localization';
+import { createMobileAppEnvironment, validateMobileAppSiteUrl } from './src/app-environment';
+import { runExclusiveOperation, runIfUnlocked } from './src/operation-lock';
 import identity from './app-identity.json';
 
-const configuredSite = process.env.EXPO_PUBLIC_SITE_URL ?? WEBSITE_URL;
-const SITE_URL = configuredSite.endsWith('/') ? configuredSite : `${configuredSite}/`;
-const APP_SCHEME = process.env.EXPO_PUBLIC_APP_VARIANT === 'preview' ? 'kinhtangpali-preview' : 'kinhtangpali';
+const { siteUrl: SITE_URL, scheme: APP_SCHEME } = createMobileAppEnvironment(
+  process.env.EXPO_PUBLIC_SITE_URL, process.env.EXPO_PUBLIC_APP_VARIANT,
+);
 type Tab = 'home' | 'reader' | 'saved';
 type Records = { readings: SavedReading[]; listenings: SavedListening[]; bookmarks: Bookmark[]; notes: SuttaNote[] };
 type StorageIssue = { kind: 'history' | 'reading' | 'reader' | 'bookmark' | 'note' | 'preference'; message: string; pageUrl?: string };
@@ -38,18 +40,16 @@ const cleanTitle = (title: string) => title.replace(/\s*·\s*(?:Kinh Tạng Pāl
 
 export default function App() {
   const [attempt, setAttempt] = useState(0);
-  const opened = useMemo(() => {
+  const opened = useMemo((): { store: ProgressStore; error: null } | { store: null; error: string } => {
     try {
-      const url = new URL(SITE_URL);
-      if (!['https:', 'http:'].includes(url.protocol) || (!__DEV__ && url.protocol !== 'https:')
-        || url.username || url.password || url.hash || url.search) throw new Error('Địa chỉ thư viện không hợp lệ.');
+      validateMobileAppSiteUrl(SITE_URL, __DEV__);
       return { store: openProgressStore(), error: null };
     } catch (error) {
       return { store: null, error: error instanceof Error ? error.message : 'Không mở được dữ liệu đã lưu.' };
     }
   }, [attempt]);
   return <LanguageProvider store={opened.store}><SafeAreaProvider><StatusBar style="dark" />
-    {opened.store ? <Companion store={opened.store} /> : <StartupError message={opened.error ?? ''} onRetry={() => setAttempt(value => value + 1)} />}
+    {opened.store ? <Companion store={opened.store} /> : <StartupError message={opened.error} onRetry={() => setAttempt(value => value + 1)} />}
   </SafeAreaProvider></LanguageProvider>;
 }
 
@@ -234,17 +234,21 @@ function Companion({ store }: { store: ProgressStore }) {
 
   useEffect(() => {
     if (!pendingDailyReminderOpen) return;
-    let pageUrl: string | null = null;
-    try { pageUrl = store.listListenings().find(item => isTrustedPageUrl(item.track.pageUrl, SITE_URL))?.track.pageUrl ?? null; }
-    catch { /* Open today's offline sutta if listening history cannot be read. */ }
-    if (!pageUrl && dailyReading) pageUrl = new URL(`sutta/${dailyReading.collection}/${dailyReading.uid}/`, SITE_URL).href;
-    if (pageUrl) {
+    let readings: SavedReading[] = [];
+    let listenings: SavedListening[] = [];
+    try { readings = store.listReadings(); } catch { /* The offline daily sutta remains available. */ }
+    try { listenings = store.listListenings(); } catch { /* The offline daily sutta remains available. */ }
+    const fallbackPageUrl = dailyReading
+      ? new URL(`sutta/${dailyReading.collection}/${dailyReading.uid}/`, SITE_URL).href
+      : null;
+    const target = latestReminderTarget(readings, listenings, SITE_URL, fallbackPageUrl);
+    if (target) {
       setPendingDailyReminderOpen(false);
       setSettingsVisible(false);
       setReminderChoicesVisible(false);
       setPlayerVisible(false);
       cancelPendingAudio();
-      openPage(pageUrl);
+      openPage(target.pageUrl, target.position);
     } else if (offlineCatalog) {
       setPendingDailyReminderOpen(false);
       Alert.alert(t('reminder.openFailedTitle'), t('reminder.openFailedBody'));
@@ -275,7 +279,7 @@ function Companion({ store }: { store: ProgressStore }) {
     const nextUrl = normalizePageUrl(incoming.url);
     const pageChanged = currentPageUrl.current !== nextUrl;
     currentPageUrl.current = nextUrl;
-    setPage(previous => ({ ...incoming, title: cleanTitle(incoming.title || t('library.title')),
+    setPage(previous => ({ ...incoming, title: cleanTitle(incoming.title),
       uid: incoming.uid ?? (normalizePageUrl(previous.url) === nextUrl ? previous.uid : null) }));
     if (pageChanged) setStorageError(previous => previous?.kind === 'reader' ? null : previous);
   }, [t]);
@@ -301,7 +305,7 @@ function Companion({ store }: { store: ProgressStore }) {
     catch (error) { setStorageError({ kind: 'bookmark', message: translateError(language, error instanceof Error ? error.message : t('error.bookmarkSave')) }); }
   };
   const openNoteEditor = () => {
-    if (!page.uid) return;
+    // The edit/add control is rendered only for canonical reader pages.
     try {
       setNoteDraft(store.getNote(page.url)?.body ?? '');
       setNoteError(null);
@@ -313,10 +317,8 @@ function Companion({ store }: { store: ProgressStore }) {
     }
   };
   const saveNote = () => {
-    if (!page.uid) return;
-    if (!noteDraft.trim()) return;
     try {
-      store.saveNote({ pageUrl: page.url, title: displayTitle(page.uid, page.title), uid: page.uid, body: noteDraft });
+      store.saveNote({ pageUrl: page.url, title: displayTitle(page.uid, page.title), uid: page.uid!, body: noteDraft });
       refresh();
       setNoteVisible(false);
       setNoteError(null);
@@ -325,7 +327,6 @@ function Companion({ store }: { store: ProgressStore }) {
     }
   };
   const confirmDeleteNote = () => {
-    if (!page.uid) return;
     Alert.alert(t('notes.deleteTitle'), t('notes.deleteBody'), [
       { text: t('common.cancel'), style: 'cancel' },
       { text: t('notes.delete'), style: 'destructive', onPress: () => {
@@ -335,10 +336,9 @@ function Companion({ store }: { store: ProgressStore }) {
     ]);
   };
   const sharePage = async (url: string, title: string, detail?: string) => {
-    if (!isTrustedPageUrl(url, SITE_URL)) return;
-    const message = [title, detail?.trim(), normalizePageUrl(url)].filter(Boolean).join('\n');
-    try { await Share.share({ title, message }); }
-    catch { Alert.alert(t('error.shareSutta'), t('error.shareSuttaUnavailable')); }
+    await sharePublicPage(url, title, detail, SITE_URL, payload => Share.share(payload), () => {
+      Alert.alert(t('error.shareSutta'), t('error.shareSuttaUnavailable'));
+    });
   };
   const shareSutta = () => {
     if (page.uid) void sharePage(page.url, displayTitle(page.uid, page.title));
@@ -348,8 +348,7 @@ function Companion({ store }: { store: ProgressStore }) {
     try { await Share.share({ title, message: `${t('share.appMessage')}\n${new URL('app/', SITE_URL).href}` }); }
     catch { Alert.alert(t('error.shareSutta'), t('error.shareSuttaUnavailable')); }
   };
-  const playCurrentAudio = async (savedTrack: NativeTrack) => {
-    if (backupOperation.current) return;
+  const playCurrentAudio = (savedTrack: NativeTrack) => runIfUnlocked(backupOperation, async () => {
     cancelPendingAudio();
     const request = ++audioRequest.current;
     const controller = new AbortController(); audioAbort.current = controller;
@@ -370,7 +369,8 @@ function Companion({ store }: { store: ProgressStore }) {
           ? t('error.audioQueueFallback')
           : t('error.audioQueueUnavailable');
       }
-      if (backupOperation.current || request !== audioRequest.current || controller.signal.aborted) return;
+      // Explicit cancellation advances the request generation before aborting its signal.
+      if (request !== audioRequest.current) return;
       playback.playTrack(
         localizedTrack(resolved.track), undefined,
         resolved.next.map(localizedTrack), resolved.previous.map(localizedTrack),
@@ -386,7 +386,7 @@ function Companion({ store }: { store: ProgressStore }) {
     } finally {
       if (request === audioRequest.current) { audioAbort.current = null; setResolvingAudio(false); }
     }
-  };
+  });
   const resumeAudio = (saved: SavedListening) => { void playCurrentAudio(saved.track); };
   // A late network response must not undo an explicit action on the current
   // player. Keep native controller/lifecycle saves independent of these controls.
@@ -396,7 +396,6 @@ function Companion({ store }: { store: ProgressStore }) {
     toggle: () => { cancelPendingAudio(); playback.toggle(); },
     retry: () => { cancelPendingAudio(); playback.retry(); },
     retrySaves: () => { cancelPendingAudio(); const saved = playback.retrySaves(); refresh(); return saved; },
-    pause: () => { cancelPendingAudio(); playback.pause(); },
     stop: () => { cancelPendingAudio(); setAudioQueueNotice(null); const saved = playback.stop(); refresh(); return saved; },
     stopAfterCurrent: () => { cancelPendingAudio(); playback.stopAfterCurrent(); },
     seek: (seconds: number) => { cancelPendingAudio(); playback.seek(seconds); },
@@ -405,13 +404,9 @@ function Companion({ store }: { store: ProgressStore }) {
     previousTrack: () => { cancelPendingAudio(); return playback.previousTrack(); },
     setRate: (rate: number) => { cancelPendingAudio(); playback.setRate(rate); },
     setAutoNext: (enabled: boolean) => playback.setAutoNext(enabled),
-    flush: () => { cancelPendingAudio(); return playback.flush(); },
   };
-  const exportProgress = async () => {
-    if (backupOperation.current) return;
-    backupOperation.current = true;
+  const exportProgress = async () => runExclusiveOperation(backupOperation, setBackupBusy, async () => {
     cancelPendingAudio();
-    setBackupBusy(true);
     try {
       if (!playback.flush()) throw new Error(t('error.unsavedListeningExport'));
       const readingSaved = await reader.current?.capture();
@@ -424,18 +419,12 @@ function Companion({ store }: { store: ProgressStore }) {
       await file.write(JSON.stringify(store.exportSnapshot(), null, 2));
       await Sharing.shareAsync(file.uri, { mimeType: 'application/json', UTI: 'public.json', dialogTitle: t('backup.shareTitle') });
     } catch (error) { Alert.alert(t('error.createBackup'), error instanceof Error ? translateError(language, error.message) : t('common.retry')); }
-    finally {
-      // A share chooser returning does not prove the receiving app has read the
-      // content URI. Leave this unique export in private cache for OS cleanup.
-      backupOperation.current = false; setBackupBusy(false);
-    }
-  };
-  const importProgress = async () => {
-    if (backupOperation.current) return;
-    backupOperation.current = true;
+    // A share chooser returning does not prove the receiving app has read the
+    // content URI. Leave this unique export in private cache for OS cleanup.
+  });
+  const importProgress = async () => runExclusiveOperation(backupOperation, setBackupBusy, async () => {
     navigation.invalidate();
     cancelPendingAudio();
-    setBackupBusy(true);
     try {
       const picked = await DocumentPicker.getDocumentAsync({ type: ['application/json', 'text/plain'], copyToCacheDirectory: true, multiple: false });
       if (picked.canceled) return;
@@ -455,8 +444,7 @@ function Companion({ store }: { store: ProgressStore }) {
       refresh(true);
       Alert.alert(t('error.restoreBackup'), t('error.restoreSummary', imported));
     } catch (error) { Alert.alert(t('error.importBackup'), error instanceof Error ? translateError(language, error.message) : t('error.invalidBackup')); }
-    finally { backupOperation.current = false; setBackupBusy(false); }
-  };
+  });
   // Show the most recent recording for each variant, while backups retain all
   // source-specific positions for recoverability after editorial updates.
   const listenings = records.listenings.filter((item, index, all) => all.findIndex(other => other.track.uid === item.track.uid && other.track.version.id === item.track.version.id) === index);
@@ -551,10 +539,9 @@ function Companion({ store }: { store: ProgressStore }) {
         <NativeReaderScreen ref={reader} active={tab === 'reader' && !playerVisible && !settingsVisible && !backupBusy}
           database={offlineDatabase} siteUrl={SITE_URL} getReading={url => store.getReading(url)} onPage={onPage}
           onReading={saveReading} onNavigation={setCanGoBack}
-          onError={message => setStorageError({ kind: 'reader', message })} onAudio={track => {
-            if (backupOperation.current) return;
-            void playCurrentAudio(track);
-          }} onShare={(url, title, detail) => void sharePage(url, title, detail)} />
+          onError={message => setStorageError({ kind: 'reader', message })}
+          onAudio={track => void playCurrentAudio(track)}
+          onShare={(url, title, detail) => void sharePage(url, title, detail)} />
       </View>
       {tab === 'home' && <ScrollView style={ui.page} contentContainerStyle={ui.content}>
         <Text accessibilityRole="header" style={ui.title}>{t('home.title')}</Text>
@@ -567,7 +554,7 @@ function Companion({ store }: { store: ProgressStore }) {
           <Pressable accessibilityRole="button"
             accessibilityLabel={t('daily.open', { uid: dailyReading.uid.toUpperCase(), title: catalogTitle(dailyReading, language) })}
             onPress={() => openPage(new URL(`sutta/${dailyReading.collection}/${dailyReading.uid}/`, SITE_URL).href)}
-            style={({ pressed }) => [styles.shareableHomeMain, pressed && ui.pressed]}>
+            style={({ pressed }) => pressFeedback(styles.shareableHomeMain, pressed)}>
             <Icon name="sunny-outline" size={22} />
             <View style={ui.grow}>
               <Text style={ui.eyebrow}>{t('daily.title')}</Text>
@@ -618,7 +605,7 @@ function Companion({ store }: { store: ProgressStore }) {
           {records.notes.length ? records.notes.map(item => {
             const title = displayTitle(item.uid, item.title);
             return <Pressable key={item.pageUrl} accessibilityRole="button" accessibilityLabel={t('notes.open', { title })}
-              onPress={() => openPage(item.pageUrl)} style={({ pressed }) => [ui.card, pressed && ui.pressed]}>
+              onPress={() => openPage(item.pageUrl)} style={({ pressed }) => pressFeedback(ui.card, pressed)}>
               <View style={ui.row}><View style={ui.grow}><Text style={ui.eyebrow}>{item.uid.toUpperCase()}</Text><Text style={ui.cardTitle}>{title}</Text></View><Icon name="chevron-forward-outline" size={18} /></View>
               <Text numberOfLines={4} style={ui.body}>{item.body}</Text>
               <Text style={ui.small}>{dateLabel(item.updatedAt, language)}</Text>
@@ -654,7 +641,7 @@ function Companion({ store }: { store: ProgressStore }) {
         </ScrollView>
       </SafeAreaView>
     </Modal>
-    <Modal visible={settingsVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setSettingsVisible(false)}>
+    <Modal testID="settings-modal" visible={settingsVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setSettingsVisible(false)}>
       <SafeAreaView style={ui.page}><View style={styles.header}><Text style={styles.headerTitle}>{t('settings.title')}</Text><IconButton icon="close-outline" label={t('nav.closeSettings')} onPress={() => setSettingsVisible(false)} /></View>
         <ScrollView contentContainerStyle={ui.content}>
           <ListeningSaveNotice playback={playerControls} />
@@ -743,10 +730,10 @@ function Companion({ store }: { store: ProgressStore }) {
   </SafeAreaView>;
 }
 
-function ReadingCard({ item, title = item.title, onPress, onShare }: { item: SavedReading; title?: string; onPress(): void; onShare(): void }) {
+function ReadingCard({ item, title, onPress, onShare }: { item: SavedReading; title: string; onPress(): void; onShare(): void }) {
   const { language, t } = useLanguage();
   return <View style={[ui.card, styles.shareableRecordCard]}>
-    <Pressable accessibilityRole="button" accessibilityLabel={t('reading.continue', { title })} onPress={onPress} style={({ pressed }) => [styles.shareableRecordMain, pressed && ui.pressed]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={t('reading.continue', { title })} onPress={onPress} style={({ pressed }) => pressFeedback(styles.shareableRecordMain, pressed)}>
       <View style={ui.row}><Text style={[ui.eyebrow, ui.grow]}>{item.uid?.toUpperCase() ?? t('reading.continueAll')}</Text><Text style={ui.small}>{dateLabel(item.updatedAt, language)}</Text></View>
       <Text style={ui.cardTitle}>{cleanTitle(title)}</Text><ProgressBar value={item.scrollRatio} />
       <View style={ui.row}><Text style={[ui.small, ui.grow]}>{item.segmentId
@@ -756,11 +743,11 @@ function ReadingCard({ item, title = item.title, onPress, onShare }: { item: Sav
     <IconButton icon="share-outline" label={t('share.suttaFor', { title })} onPress={onShare} />
   </View>;
 }
-function ListeningCard({ item, title = item.track.title, onPress, onShare }: { item: SavedListening; title?: string; onPress(): void; onShare(): void }) {
+function ListeningCard({ item, title, onPress, onShare }: { item: SavedListening; title: string; onPress(): void; onShare(): void }) {
   const { language, t } = useLanguage();
   const version = localizeAudioVersionMetadata(language, item.track.version);
   return <View style={[ui.card, styles.shareableRecordCard]}>
-    <Pressable accessibilityRole="button" accessibilityLabel={t('listening.continue', { title, version: version.label })} onPress={onPress} style={({ pressed }) => [styles.shareableRecordMain, pressed && ui.pressed]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={t('listening.continue', { title, version: version.label })} onPress={onPress} style={({ pressed }) => pressFeedback(styles.shareableRecordMain, pressed)}>
       <View style={ui.row}><Icon name="headset-outline" size={18} /><Text style={[ui.eyebrow, ui.grow]}>{item.track.uid.toUpperCase()}</Text><Text style={ui.small}>{dateLabel(item.updatedAt, language)}</Text></View>
       <Text style={ui.cardTitle}>{title}</Text><Text style={ui.small}>{version.label}</Text>
       <ProgressBar value={item.position / item.duration} /><Text style={ui.small}>{item.completed ? t('listening.completed') : `${clock(item.position)} / ${clock(item.duration)}`}</Text>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, BackHandler, Linking, Share } from 'react-native';
+import { Alert, AppState, BackHandler, Linking, Share } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import App from '../App';
 import { openProgressStore } from '../src/storage';
@@ -11,6 +11,7 @@ import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { OfflineTextDatabase } from '../src/offline-text-database';
+import * as CurrentAudio from '../src/current-audio';
 import { dailyReadingForDate } from '../src/daily-reading';
 import { catalogTitle } from '../src/offline-database-core';
 import { track } from '../../../tests/helpers/mobile';
@@ -124,6 +125,27 @@ test('settings saves a language choice before the interface changes', async () =
   await view.unmount();
 });
 
+test('a failed language preference write keeps the English interface and shows retryable feedback', async () => {
+  mockStore.setAppLanguage.mockImplementationOnce(() => { throw new Error('Disk full'); });
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  await fireEvent.press(view.getByRole('radio', { name: translate('en', 'settings.vietnamese') }));
+  expect(await view.findByText(translate('en', 'settings.languageSaveFailed'))).toBeTruthy();
+  expect(view.getByText(translate('en', 'settings.title'))).toBeTruthy();
+  await view.unmount();
+});
+
+test('a stale preference warning clears after a successful language change', async () => {
+  mockStore.getDailyReminder.mockImplementationOnce(() => { throw new Error('Reminder preference unreadable'); });
+  const view = await render(<App />);
+  expect(await view.findByRole('alert')).toBeTruthy();
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  await fireEvent.press(view.getByRole('radio', { name: translate('en', 'settings.vietnamese') }));
+  await waitFor(() => expect(view.queryByRole('alert')).toBeNull());
+  expect(view.getByText(translate('vi', 'settings.title'))).toBeTruthy();
+  await view.unmount();
+});
+
 test('daily reminder is opt-in, schedules a local time, and can be turned off', async () => {
   const view = await render(<App />);
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
@@ -144,6 +166,27 @@ test('daily reminder is opt-in, schedules a local time, and can be turned off', 
   await waitFor(() => expect(ReminderNotifications.cancelDailyReminderNotifications).toHaveBeenCalled());
   expect(mockStore.setDailyReminder).toHaveBeenLastCalledWith(null);
   expect(view.getByRole('switch', { name }).props.value).toBe(false);
+  await view.unmount();
+});
+
+test('cancel closes reminder choices without creating a schedule', async () => {
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  await fireEvent(view.getByRole('switch', { name: translate('en', 'settings.reminderToggle') }), 'valueChange', true);
+  expect(view.getByText(translate('en', 'reminder.chooseTitle'))).toBeTruthy();
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'common.cancel') }));
+  expect(view.queryByText(translate('en', 'reminder.chooseTitle'))).toBeNull();
+  expect(ReminderNotifications.scheduleDailyReminderNotification).not.toHaveBeenCalled();
+  expect(mockStore.setDailyReminder).not.toHaveBeenCalled();
+  await view.unmount();
+});
+
+test('system back closes settings', async () => {
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  expect(await view.findByText(translate('en', 'settings.title'))).toBeTruthy();
+  await fireEvent(view.getByTestId('settings-modal'), 'requestClose');
+  expect(view.queryByText(translate('en', 'settings.title'))).toBeNull();
   await view.unmount();
 });
 
@@ -176,6 +219,47 @@ test('an existing reminder reports schedule errors without mislabeling permissio
   await view.unmount();
 });
 
+test('an enabled reminder is re-synced on launch without asking permission again', async () => {
+  const time = { hour: 7, minute: 30 };
+  mockStore.getDailyReminder.mockReturnValue(time);
+  const view = await render(<App />);
+  await waitFor(() => expect(ReminderNotifications.scheduleDailyReminderNotification).toHaveBeenCalledWith(time, 'en', false));
+  expect(await view.findByRole('header', { name: translate('en', 'home.title') })).toBeTruthy();
+  await view.unmount();
+});
+
+test('a scheduled reminder clears an earlier Settings warning when the app resumes', async () => {
+  type StateListener = Parameters<typeof AppState.addEventListener>[1];
+  let onState: StateListener | undefined;
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+    onState = listener;
+    return { remove: jest.fn() } as never;
+  });
+  mockStore.getDailyReminder.mockReturnValue({ hour: 20, minute: 30 });
+  (ReminderNotifications.scheduleDailyReminderNotification as jest.Mock).mockResolvedValueOnce({ status: 'permission-denied' });
+  const openSettings = jest.spyOn(Linking, 'openSettings').mockRejectedValue(new Error('Settings unavailable'));
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  await fireEvent.press(await view.findByRole('button', { name: translate('en', 'settings.openSystemSettings') }));
+  expect(await view.findByText(translate('en', 'settings.reminderSettingsFailed'))).toBeTruthy();
+  (ReminderNotifications.scheduleDailyReminderNotification as jest.Mock).mockResolvedValue({
+    status: 'scheduled', identifier: 'restored-reminder',
+  });
+  await act(async () => { onState?.('active'); });
+  await waitFor(() => expect(view.queryByText(translate('en', 'settings.reminderSettingsFailed'))).toBeNull());
+  expect(ReminderNotifications.scheduleDailyReminderNotification).toHaveBeenLastCalledWith({ hour: 20, minute: 30 }, 'en', false);
+  expect(openSettings).toHaveBeenCalledTimes(1);
+  await view.unmount();
+});
+
+test('a corrupt saved reminder preference is reported in Settings', async () => {
+  mockStore.getDailyReminder.mockImplementationOnce(() => { throw new Error('Stored time is invalid'); });
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  expect(await view.findByText(translate('en', 'settings.reminderLoadFailed'))).toBeTruthy();
+  await view.unmount();
+});
+
 test('failed reminder preference writes restore the previous local time and schedule', async () => {
   const previous = { hour: 7, minute: 30 };
   mockStore.getDailyReminder.mockReturnValue(previous);
@@ -195,6 +279,20 @@ test('failed reminder preference writes restore the previous local time and sche
   await view.unmount();
 });
 
+test('a reminder preference can be saved after the first database write fails', async () => {
+  mockStore.setDailyReminder.mockImplementationOnce(() => { throw new Error('database busy'); });
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  await fireEvent(view.getByRole('switch', { name: translate('en', 'settings.reminderToggle') }), 'valueChange', true);
+  const choice = view.getByRole('radio', { name: /Morning/ });
+  await fireEvent.press(choice);
+  expect(await view.findByText(translate('en', 'settings.reminderScheduleFailed'))).toBeTruthy();
+  await fireEvent.press(view.getByRole('radio', { name: /Morning/ }));
+  await waitFor(() => expect(view.queryByText(translate('en', 'settings.reminderScheduleFailed'))).toBeNull());
+  expect(mockStore.setDailyReminder).toHaveBeenLastCalledWith(expect.objectContaining({ hour: 7 }));
+  await view.unmount();
+});
+
 test('a failed reminder cancellation keeps the saved reminder and restores its schedule', async () => {
   const previous = { hour: 12, minute: 30 };
   mockStore.getDailyReminder.mockReturnValue(previous);
@@ -211,6 +309,34 @@ test('a failed reminder cancellation keeps the saved reminder and restores its s
   await view.unmount();
 });
 
+test('reminder cancellation reports when its previous notification cannot be restored', async () => {
+  const previous = { hour: 20, minute: 30 };
+  mockStore.getDailyReminder.mockReturnValue(previous);
+  (ReminderNotifications.cancelDailyReminderNotifications as jest.Mock).mockRejectedValueOnce(new Error('cancel failed'));
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  await waitFor(() => expect(ReminderNotifications.scheduleDailyReminderNotification).toHaveBeenCalledWith(previous, 'en', false));
+  (ReminderNotifications.scheduleDailyReminderNotification as jest.Mock).mockRejectedValueOnce(new Error('restore failed'));
+  await fireEvent(view.getByRole('switch', { name: translate('en', 'settings.reminderToggle') }), 'valueChange', false);
+  expect(await view.findByText(translate('en', 'settings.reminderScheduleFailed'))).toBeTruthy();
+  expect(view.getByRole('switch', { name: translate('en', 'settings.reminderToggle') }).props.value).toBe(true);
+  expect(ReminderNotifications.scheduleDailyReminderNotification).toHaveBeenCalledWith(previous, 'en', false);
+  await view.unmount();
+});
+
+test('a saved reminder can be disabled after a preference write warning', async () => {
+  mockStore.getDailyReminder.mockReturnValue({ hour: 20, minute: 30 });
+  mockStore.setDailyReminder.mockImplementationOnce(() => { throw new Error('database busy'); });
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  await fireEvent(view.getByRole('switch', { name: translate('en', 'settings.reminderToggle') }), 'valueChange', false);
+  expect(await view.findByText(translate('en', 'settings.reminderScheduleFailed'))).toBeTruthy();
+  await fireEvent(view.getByRole('switch', { name: translate('en', 'settings.reminderToggle') }), 'valueChange', false);
+  await waitFor(() => expect(view.queryByText(translate('en', 'settings.reminderScheduleFailed'))).toBeNull());
+  expect(view.getByRole('switch', { name: translate('en', 'settings.reminderToggle') }).props.value).toBe(false);
+  await view.unmount();
+});
+
 test('a reminder opens the latest listened sutta without starting audio automatically', async () => {
   const savedTrack = track('mn2');
   mockStore.listListenings.mockReturnValue([{ track: savedTrack, position: 40, duration: savedTrack.version.duration_seconds,
@@ -222,6 +348,84 @@ test('a reminder opens the latest listened sutta without starting audio automati
   const view = await render(<App />);
   expect(await view.findByRole('header', { name: 'All the Defilements' })).toBeTruthy();
   expect(mockPlayback.playTrack).not.toHaveBeenCalled();
+  await view.unmount();
+});
+
+test('a newer reading reminder restores the passage instead of reopening older listening history', async () => {
+  const reading = {
+    pageUrl: 'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/',
+    uid: 'mn1', title: 'The Root of All Things', segmentId: '1.2', segmentOffset: 0.3,
+    scrollRatio: 0.4, mode: 'vi', column: 'vi', textSize: 1, updatedAt: 1_800_000_000_200,
+  };
+  mockStore.listReadings.mockReturnValue([reading]);
+  mockStore.listListenings.mockReturnValue([{ track: track('mn2'), position: 20, duration: 60,
+    rate: 1, completed: false, updatedAt: 1_800_000_000_100 }]);
+  (ReminderNotifications.getLastDailyReminderResponse as jest.Mock).mockResolvedValue({
+    identifier: 'reminder-newer-reading', date: 1_800_000_000_300,
+    data: { kind: 'daily-sutta-reminder', language: 'en', hour: 20, minute: 30 },
+  });
+  const view = await render(<App />);
+  expect(await view.findByRole('header', { name: 'The Root of All Things' })).toBeTruthy();
+  expect(mockPlayback.playTrack).not.toHaveBeenCalled();
+  await view.unmount();
+});
+
+test('duplicate reminder taps open the active sutta only once', async () => {
+  const response = {
+    identifier: 'same-reminder', date: 1_800_000_000_400,
+    data: { kind: 'daily-sutta-reminder', language: 'en', hour: 20, minute: 30 },
+  };
+  mockStore.listListenings.mockReturnValue([{ track: track('mn2'), position: 20, duration: 60,
+    rate: 1, completed: false, updatedAt: response.date }]);
+  (ReminderNotifications.getLastDailyReminderResponse as jest.Mock).mockResolvedValue(response);
+  let receive: ((value: typeof response) => void) | undefined;
+  (ReminderNotifications.addDailyReminderResponseListener as jest.Mock).mockImplementationOnce(callback => {
+    receive = callback;
+    return { remove: jest.fn() };
+  });
+  const view = await render(<App />);
+  expect(await view.findByRole('header', { name: 'All the Defilements' })).toBeTruthy();
+  const getReadingCalls = mockStore.getReading.mock.calls.length;
+  await act(async () => { receive?.(response); });
+  expect(mockStore.getReading).toHaveBeenCalledTimes(getReadingCalls);
+  expect(mockPlayback.playTrack).not.toHaveBeenCalled();
+  await view.unmount();
+});
+
+test('a reminder still opens listening history when reading history is unreadable', async () => {
+  mockStore.listReadings.mockImplementation(() => { throw new Error('Reading history damaged'); });
+  mockStore.listListenings.mockReturnValue([{ track: track('mn2'), position: 20, duration: 60,
+    rate: 1, completed: false, updatedAt: 1_800_000_000_500 }]);
+  (ReminderNotifications.getLastDailyReminderResponse as jest.Mock).mockResolvedValue({
+    identifier: 'reminder-read-error', date: 1_800_000_000_600,
+    data: { kind: 'daily-sutta-reminder', language: 'en', hour: 7, minute: 30 },
+  });
+  const view = await render(<App />);
+  expect(await view.findByRole('header', { name: 'All the Defilements' })).toBeTruthy();
+  expect(mockPlayback.playTrack).not.toHaveBeenCalled();
+  await view.unmount();
+});
+
+test('a reminder falls back to the daily sutta when listening history is unreadable', async () => {
+  type ReminderListener = Parameters<typeof ReminderNotifications.addDailyReminderResponseListener>[0];
+  let onTap: ReminderListener | undefined;
+  (ReminderNotifications.addDailyReminderResponseListener as jest.Mock).mockImplementationOnce((listener: ReminderListener) => {
+    onTap = listener;
+    return { remove: jest.fn() };
+  });
+  const view = await render(<App />);
+  mockStore.listListenings.mockImplementationOnce(() => { throw new Error('Listening history unreadable'); });
+  await act(async () => { onTap?.({ identifier: 'daily', date: 45, data: { kind: 'daily-sutta-reminder' } } as never); });
+  expect(await view.findByRole('header', { name: 'Subjects for Regular Reviewing' })).toBeTruthy();
+  expect(mockPlayback.playTrack).not.toHaveBeenCalled();
+  await view.unmount();
+});
+
+test('a failed notification lookup does not interrupt normal Home use', async () => {
+  (ReminderNotifications.getLastDailyReminderResponse as jest.Mock).mockRejectedValueOnce(new Error('Notification store unavailable'));
+  const view = await render(<App />);
+  expect(await view.findByRole('header', { name: translate('en', 'home.title') })).toBeTruthy();
+  expect(view.queryByRole('alert')).toBeNull();
   await view.unmount();
 });
 
@@ -503,6 +707,37 @@ test('closing a changed note asks for confirmation and keeps the draft when canc
   alert.mockRestore();
 });
 
+test('closing a new empty note returns without a discard prompt', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'notes.add') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'common.close') }));
+  expect(alert).not.toHaveBeenCalledWith(translate('en', 'notes.discardTitle'), expect.anything(), expect.anything());
+  expect(view.queryByLabelText(translate('en', 'notes.placeholder'))).toBeNull();
+  await view.unmount();
+  alert.mockRestore();
+});
+
+test('closing an unchanged saved note returns without a discard prompt', async () => {
+  const note = { pageUrl: 'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/',
+    title: 'MN 1', uid: 'mn1', body: 'A saved reflection.', updatedAt: 1_800_000_000_000 };
+  mockStore.getNote.mockReturnValue(note);
+  mockStore.listNotes.mockReturnValue([note]);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'notes.edit') }));
+  expect(view.getByLabelText(translate('en', 'notes.placeholder')).props.value).toBe(note.body);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'common.close') }));
+  expect(alert).not.toHaveBeenCalledWith(translate('en', 'notes.discardTitle'), expect.anything(), expect.anything());
+  expect(view.queryByLabelText(translate('en', 'notes.placeholder'))).toBeNull();
+  await view.unmount();
+  alert.mockRestore();
+});
+
 test('home resumes an English reading with the saved layer and offers a bookmark action', async () => {
   const saved = {
     pageUrl: 'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/',
@@ -549,6 +784,19 @@ test('share errors use a short localized message and keep the reader open', asyn
   alert.mockRestore();
 });
 
+test('sharing the app reports an unavailable share target in the active language', async () => {
+  const share = jest.spyOn(Share, 'share').mockRejectedValue(new Error('No share target'));
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.shareApp') }));
+  await waitFor(() => expect(alert).toHaveBeenCalledWith(
+    translate('en', 'error.shareSutta'), translate('en', 'error.shareSuttaUnavailable'),
+  ));
+  await view.unmount();
+  share.mockRestore();
+  alert.mockRestore();
+});
+
 test('settings exports a progress snapshot and a cancelled import leaves it unchanged', async () => {
   const view = await render(<App />);
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
@@ -566,6 +814,72 @@ test('settings exports a progress snapshot and a cancelled import leaves it unch
   expect(mockStore.importSnapshot).not.toHaveBeenCalled();
   expect(mockPlayback.stop).not.toHaveBeenCalled();
   await view.unmount();
+});
+
+test('backup export does not share a snapshot if listening progress changes before writing', async () => {
+  mockPlayback.flush.mockReset().mockReturnValueOnce(true).mockReturnValueOnce(true).mockReturnValueOnce(false);
+  mockStore.exportSnapshot.mockClear();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'settings.exportAccessibility') }));
+  await waitFor(() => expect(alert).toHaveBeenCalledWith(
+    translate('en', 'error.createBackup'), translate('en', 'error.unsavedListeningExport'),
+  ));
+  expect(mockStore.exportSnapshot).not.toHaveBeenCalled();
+  expect(Sharing.shareAsync).not.toHaveBeenCalled();
+  await view.unmount();
+  alert.mockRestore();
+});
+
+test('backup export keeps the app usable when pending audio progress cannot be saved', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  mockPlayback.flush.mockReset().mockReturnValue(false);
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'settings.exportAccessibility') }));
+  await waitFor(() => expect(alert).toHaveBeenCalledWith(
+    translate('en', 'error.createBackup'), translate('en', 'error.unsavedListeningExport'),
+  ));
+  expect(Sharing.shareAsync).not.toHaveBeenCalled();
+  await view.unmount();
+  mockPlayback.flush.mockReset().mockReturnValue(true);
+  alert.mockRestore();
+});
+
+test('backup export explains when the operating system has no share target', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const availability = jest.spyOn(Sharing, 'isAvailableAsync').mockResolvedValue(false);
+  mockPlayback.flush.mockReset().mockReturnValue(true);
+  mockStore.exportSnapshot.mockClear();
+  (Sharing.shareAsync as jest.Mock).mockClear();
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'settings.exportAccessibility') }));
+  await waitFor(() => expect(alert).toHaveBeenCalledWith(
+    translate('en', 'error.createBackup'), translate('en', 'error.sharingUnavailable'),
+  ));
+  expect(mockStore.exportSnapshot).not.toHaveBeenCalled();
+  await view.unmount();
+  mockPlayback.flush.mockReset().mockReturnValue(true);
+  availability.mockRestore();
+  alert.mockRestore();
+});
+
+test('backup export reports a localized fallback when snapshot storage throws a non-Error', async () => {
+  (Sharing.isAvailableAsync as jest.Mock).mockReset().mockResolvedValue(true);
+  (Sharing.shareAsync as jest.Mock).mockClear();
+  mockStore.exportSnapshot.mockImplementationOnce(() => { throw 'snapshot unavailable'; });
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'settings.exportAccessibility') }));
+  await waitFor(() => expect(alert).toHaveBeenCalledWith(
+    translate('en', 'error.createBackup'), translate('en', 'common.retry'),
+  ));
+  expect(Sharing.shareAsync).not.toHaveBeenCalled();
+  await view.unmount();
+  alert.mockRestore();
 });
 
 test('recent tab shows one current record per audio version and a reading position', async () => {
@@ -607,6 +921,33 @@ test('recent tab shows one current record per audio version and a reading positi
   await view.unmount();
 });
 
+test('recent cards handle a general reading position and a completed audio track', async () => {
+  mockStore.listReadings.mockReturnValue([{
+    pageUrl: 'https://streamentry.github.io/kinh-tang-pali/', title: 'Library', uid: null,
+    segmentId: null, segmentOffset: 0, scrollRatio: 0.5, mode: 'vi', column: 'vi', textSize: 1,
+    updatedAt: 1_800_000_000_000,
+  }]);
+  const completedTrack = track('mn2');
+  mockStore.listListenings.mockReturnValue([{ track: completedTrack, position: 60, duration: 60,
+    rate: 1, completed: true, updatedAt: 1_800_000_000_100 }]);
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.saved') }));
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'saved.recent') }));
+  expect(view.getByText(translate('en', 'reading.continueAll'))).toBeTruthy();
+  expect(view.getByText(translate('en', 'reading.position', { percent: 50 }))).toBeTruthy();
+  expect(view.getByText(translate('en', 'listening.completed'))).toBeTruthy();
+  await view.unmount();
+});
+
+test('Saved Notes has a clear empty state', async () => {
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.saved') }));
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'saved.notes') }));
+  expect(view.getByText(translate('en', 'saved.noNotes'))).toBeTruthy();
+  expect(view.getByText(translate('en', 'saved.notesHint'))).toBeTruthy();
+  await view.unmount();
+});
+
 test('startup storage failure can open the website and retry into Home', async () => {
   const openUrl = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   (openProgressStore as jest.Mock)
@@ -620,6 +961,15 @@ test('startup storage failure can open the website and retry into Home', async (
   expect(await view.findByRole('header', { name: translate('en', 'home.title') })).toBeTruthy();
   await view.unmount();
   openUrl.mockRestore();
+});
+
+test('startup shows a localized fallback for empty and non-Error storage failures', async () => {
+  for (const failure of [new Error(''), 'native storage unavailable']) {
+    (openProgressStore as jest.Mock).mockImplementationOnce(() => { throw failure; });
+    const view = await render(<App />);
+    expect(await view.findByText(translate('en', 'app.savedDataMissing'))).toBeTruthy();
+    await view.unmount();
+  }
 });
 
 test('home opens its daily reading shortcut in the local reader', async () => {
@@ -717,7 +1067,8 @@ test('App forwards player controls and unsaved-progress retries to the playback 
   });
   for (const method of [mockPlayback.toggle, mockPlayback.retry, mockPlayback.retrySaves, mockPlayback.stop,
     mockPlayback.seek, mockPlayback.skip, mockPlayback.nextTrack, mockPlayback.previousTrack, mockPlayback.setRate,
-    mockPlayback.setAutoNext]) method.mockClear();
+    mockPlayback.setAutoNext, mockPlayback.stopAfterCurrent]) method.mockClear();
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
   const view = await render(<App />);
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.retrySave') }));
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.pauseAudio') }));
@@ -734,6 +1085,9 @@ test('App forwards player controls and unsaved-progress retries to the playback 
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.summary') }));
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.sutta') }));
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.retry') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.shareTrack') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.endAfterSutta') }));
+  expect(share).toHaveBeenCalledWith({ title: track.title, message: `${track.title}\nVietnamese 2026\n${pageUrl}` });
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'player.stop') }));
   expect(mockPlayback.retrySaves).toHaveBeenCalledTimes(1);
   expect(mockPlayback.toggle).toHaveBeenCalledTimes(2);
@@ -743,10 +1097,12 @@ test('App forwards player controls and unsaved-progress retries to the playback 
   expect(mockPlayback.nextTrack).toHaveBeenCalledTimes(1);
   expect(mockPlayback.setRate).toHaveBeenCalledWith(1.5);
   expect(mockPlayback.setAutoNext).toHaveBeenCalledWith(false);
+  expect(mockPlayback.stopAfterCurrent).toHaveBeenCalledTimes(1);
   expect(mockPlayback.seek).toHaveBeenNthCalledWith(1, 0);
   expect(mockPlayback.seek).toHaveBeenNthCalledWith(2, 20);
   expect(mockPlayback.retry).toHaveBeenCalledTimes(1);
   expect(mockPlayback.stop).toHaveBeenCalledTimes(1);
+  share.mockRestore();
   await view.unmount();
 });
 
@@ -784,6 +1140,27 @@ test('oversized backup is rejected before stopping audio or changing stored prog
   fileMock.nextSize = 0;
 });
 
+test('backup import keeps data untouched when playback cannot be stopped', async () => {
+  const fileMock = File as unknown as { nextText: string; nextSize: number };
+  fileMock.nextText = JSON.stringify({ schemaVersion: 1 });
+  fileMock.nextSize = 12;
+  (DocumentPicker.getDocumentAsync as jest.Mock).mockResolvedValueOnce({
+    canceled: false, assets: [{ uri: 'file:///progress.json' }],
+  });
+  mockPlayback.stop.mockReturnValueOnce(false);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'settings.importAccessibility') }));
+  await waitFor(() => expect(alert).toHaveBeenCalledWith(
+    translate('en', 'error.importBackup'), translate('en', 'error.stopAudioBeforeImport'),
+  ));
+  expect(mockStore.importSnapshot).not.toHaveBeenCalled();
+  await view.unmount();
+  fileMock.nextText = '';
+  fileMock.nextSize = 0;
+  alert.mockRestore();
+});
 
 test('saved audio falls back to bundled same-version neighbors when the live queue is unavailable', async () => {
   const database = new OfflineTextDatabase();
@@ -825,6 +1202,44 @@ test('saved audio falls back to bundled same-version neighbors when the live que
   }
 });
 
+test('saved audio at the end of its collection has no misleading next-track promise', async () => {
+  const database = new OfflineTextDatabase();
+  const playlist = await database.getAudioPlaylist('mn');
+  const last = playlist.reduce((latest, item) => item.order > latest.order ? item : latest);
+  const catalog = await database.getCatalog();
+  const catalogItem = catalog.collections.find(item => item.code === 'mn')!.documents.find(item => item.uid === last.uid)!;
+  const title = catalogTitle(catalogItem, 'en');
+  const version = last.versions[0];
+  const pageUrl = `https://streamentry.github.io/kinh-tang-pali/sutta/mn/${last.uid}/`;
+  const manifest = {
+    v: 1, uid: last.uid, title,
+    pagePath: `/kinh-tang-pali/sutta/mn/${last.uid}/`, versions: last.versions,
+  };
+  mockStore.listListenings.mockReturnValue([{
+    track: { uid: last.uid, title, pageUrl, version },
+    position: 20, duration: version.duration_seconds, completed: false, rate: 1, updatedAt: 1_800_000_000_000,
+  }]);
+  mockPlayback.playTrack.mockImplementation((track: unknown, _position: unknown, queue: unknown[]) => {
+    Object.assign(mockPlayback, { track, status: { ...mockPlayback.status, queueRemaining: queue.length } });
+  });
+  const savedFetch = global.fetch;
+  const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
+    if (String(input).includes('audio-playlists/')) return { ok: false, json: async () => ({}) } as Response;
+    return { ok: true, json: async () => manifest } as Response;
+  });
+  global.fetch = fetchMock as never;
+  try {
+    const view = await render(<App />);
+    const label = translate('en', 'listening.continue', {
+      title,
+      version: localizeAudioVersionMetadata('en', version).label,
+    });
+    await fireEvent.press(await view.findByRole('button', { name: label }));
+    expect(await view.findByText(translate('en', 'error.audioQueueUnavailable'))).toBeTruthy();
+    expect(mockPlayback.playTrack.mock.calls[0][2]).toHaveLength(0);
+  } finally { global.fetch = savedFetch; }
+});
+
 
 test('a saved sutta URL opens the matching offline page from the app link', async () => {
   const initialUrl = jest.spyOn(Linking, 'getInitialURL').mockResolvedValue('https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/');
@@ -832,6 +1247,20 @@ test('a saved sutta URL opens the matching offline page from the app link', asyn
   expect(await view.findByText(/So I have heard/)).toBeTruthy();
   expect(view.getAllByText('The Root of All Things').length).toBeGreaterThan(0);
   await view.unmount();
+});
+
+test('a trusted app link to a passage outside the offline bundle explains the fallback', async () => {
+  jest.spyOn(Linking, 'getInitialURL').mockResolvedValue(
+    'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn999999/',
+  );
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<App />);
+  await waitFor(() => expect(alert).toHaveBeenCalledWith(
+    translate('en', 'error.cannotOpenSutta'), translate('en', 'error.suttaNotBundled'),
+  ));
+  expect(view.getByRole('tab', { name: translate('en', 'tab.library') })).toBeTruthy();
+  await view.unmount();
+  alert.mockRestore();
 });
 
 test('bookmark write failure is visible, recoverable, and does not close the reader', async () => {
@@ -845,6 +1274,35 @@ test('bookmark write failure is visible, recoverable, and does not close the rea
   await fireEvent.press(view.getByRole('button', { name: translate('en', 'common.retry') }));
   await waitFor(() => expect(view.queryByRole('alert')).toBeNull());
   expect(view.getAllByText('The Root of All Things').length).toBeGreaterThan(0);
+  await view.unmount();
+});
+
+test('a non-Error bookmark write failure uses the short recovery copy', async () => {
+  mockStore.toggleBookmark.mockImplementationOnce(() => { throw 'storage locked'; });
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.bookmark') }));
+  expect(await view.findByText(translate('en', 'error.bookmarkSave'))).toBeTruthy();
+  expect(view.getByRole('header', { name: 'The Root of All Things' })).toBeTruthy();
+  await view.unmount();
+});
+
+test('a successful bookmark action clears an earlier bookmark warning', async () => {
+  let saved = false;
+  mockStore.getBookmarks.mockImplementation(() => saved ? [{
+    pageUrl: 'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/',
+    title: 'MN 1', uid: 'mn1', updatedAt: 1_800_000_000_000,
+  }] : []);
+  mockStore.toggleBookmark.mockImplementationOnce(() => { throw new Error('disk busy'); }).mockImplementation(() => { saved = true; });
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.bookmark') }));
+  expect(await view.findByRole('alert')).toBeTruthy();
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.bookmark') }));
+  await waitFor(() => expect(view.queryByRole('alert')).toBeNull());
+  expect(view.getByRole('button', { name: translate('en', 'nav.removeBookmark') })).toBeTruthy();
   await view.unmount();
 });
 
@@ -879,6 +1337,31 @@ test('audio load failure explains the missing connection and keeps the saved ite
   }
 });
 
+test('an AbortError from the network is shown as an offline queue failure unless the user cancelled', async () => {
+  const pageUrl = 'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/';
+  mockStore.listListenings.mockReturnValue([{
+    track: { uid: 'mn1', title: 'MN 1', pageUrl, version: {
+      id: 'original', label: 'Vietnamese 2026', description: 'Sutta', kind: 'sutta',
+      url: 'https://audio.example.org/mn1.mp3', duration_seconds: 120,
+      scripture_start_seconds: 0, start_seconds: 0, review_status: 'approved',
+    } },
+    position: 35, duration: 120, completed: false, rate: 1, updatedAt: 1_800_000_000_000,
+  }]);
+  const savedFetch = global.fetch;
+  global.fetch = jest.fn(async () => { throw new DOMException('network aborted', 'AbortError'); }) as never;
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    const view = await render(<App />);
+    const label = translate('en', 'listening.continue', { title: 'The Root of All Things', version: 'Vietnamese 2026' });
+    await fireEvent.press(await view.findByRole('button', { name: label }));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(
+      translate('en', 'error.audioOpenTitle'), translate('en', 'error.libraryUnavailable'),
+    ));
+    expect(mockPlayback.playTrack).not.toHaveBeenCalled();
+    await view.unmount();
+  } finally { global.fetch = savedFetch; alert.mockRestore(); }
+});
+
 test('offline reader progress errors remain visible after the sutta title loads', async () => {
   mockStore.getReading.mockImplementation(() => { throw new Error('Network request failed'); });
   const view = await render(<App />);
@@ -888,6 +1371,98 @@ test('offline reader progress errors remain visible after the sutta title loads'
   expect(await view.findByText(translate('en', 'error.libraryUnavailable'))).toBeTruthy();
   expect(view.getByRole('header', { name: 'The Root of All Things' })).toBeTruthy();
   await view.unmount();
+});
+
+test('leaving a reader clears a recovered saved-position read warning', async () => {
+  mockStore.getReading.mockImplementationOnce(() => { throw new Error('Saved position unreadable'); });
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
+  expect(await view.findByRole('alert')).toBeTruthy();
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.back') }));
+  await waitFor(() => expect(view.queryByRole('alert')).toBeNull());
+  expect(view.getByRole('header', { name: translate('en', 'library.title') })).toBeTruthy();
+  await view.unmount();
+});
+
+test('non-Error reading progress failures are translated and leave the current page open', async () => {
+  mockStore.saveReading.mockImplementation(() => { throw 'sqlite busy'; });
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.back') }));
+  expect(await view.findByText(translate('en', 'error.progressSave'))).toBeTruthy();
+  expect(view.getByRole('header', { name: translate('en', 'library.title') })).toBeTruthy();
+  await view.unmount();
+});
+
+test('a later scroll save clears the matching reading warning', async () => {
+  mockStore.saveReading.mockImplementationOnce(() => { throw new Error('storage busy'); })
+    .mockImplementation((position: Record<string, unknown>) => ({ ...position, updatedAt: 1_800_000_000_001 }));
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
+  const list = view.getByTestId('native-reader-segments');
+  const scroll = () => list.props.onScroll({ nativeEvent: {
+    contentOffset: { y: 80 }, contentSize: { height: 1_200 }, layoutMeasurement: { height: 600 },
+  } });
+  await act(async () => { scroll(); await new Promise(resolve => setTimeout(resolve, 700)); });
+  expect(await view.findByText('storage busy')).toBeTruthy();
+  await act(async () => { scroll(); await new Promise(resolve => setTimeout(resolve, 700)); });
+  await waitFor(() => expect(view.queryByText('storage busy')).toBeNull());
+  expect(mockStore.saveReading).toHaveBeenCalledTimes(2);
+  await view.unmount();
+});
+
+test('retry reloads a reader whose saved-position lookup previously failed', async () => {
+  mockStore.getReading.mockImplementationOnce(() => { throw new Error('Saved position unreadable'); });
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
+  expect(await view.findByRole('alert')).toBeTruthy();
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'common.retry') }));
+  await waitFor(() => expect(view.queryByRole('alert')).toBeNull());
+  expect(mockStore.getReading).toHaveBeenCalledTimes(2);
+  expect(view.getByText(/So I have heard/i)).toBeTruthy();
+  await view.unmount();
+});
+
+test('retrying a failed reading position clears only the matching page warning', async () => {
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await fireEvent.press(await view.findByRole('button', { name: /MN1 The Root of All Things/i }));
+  mockStore.saveReading.mockReset()
+    .mockImplementationOnce(() => { throw new Error('storage busy'); })
+    .mockImplementationOnce(() => { throw new Error('storage busy'); })
+    .mockImplementation((position: Record<string, unknown>) => ({ ...position, updatedAt: 1_800_000_000_001 }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.back') }));
+  expect(await view.findByRole('alert')).toBeTruthy();
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'common.retry') }));
+  await waitFor(() => expect(view.queryByRole('alert')).toBeNull());
+  expect(mockStore.saveReading).toHaveBeenCalledTimes(3);
+  await view.unmount();
+});
+
+test('a backup rejected by the local store gives a clear import error', async () => {
+  const fileMock = File as unknown as { nextText: string; nextSize: number };
+  fileMock.nextText = JSON.stringify({ schemaVersion: 1 });
+  fileMock.nextSize = 12;
+  (DocumentPicker.getDocumentAsync as jest.Mock).mockResolvedValueOnce({
+    canceled: false, assets: [{ uri: 'file:///progress.json' }],
+  });
+  mockStore.importSnapshot.mockImplementationOnce(() => { throw 'invalid backup content'; });
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.settings') }));
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'settings.importAccessibility') }));
+  await waitFor(() => expect(alert).toHaveBeenCalledWith(
+    translate('en', 'error.importBackup'), translate('en', 'error.invalidBackup'),
+  ));
+  expect(view.getByRole('header', { name: translate('en', 'home.title') })).toBeTruthy();
+  await view.unmount();
+  fileMock.nextText = '';
+  fileMock.nextSize = 0;
+  alert.mockRestore();
 });
 
 test('Saved bookmark opens its offline sutta and selected English passage', async () => {
@@ -938,8 +1513,32 @@ test('Saved bookmark removal failure stays visible and can be retried', async ()
   await view.unmount();
 });
 
+test('a saved bookmark can be removed after a storage warning', async () => {
+  const bookmark = {
+    pageUrl: 'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/',
+    title: 'MN 1', uid: 'mn1', updatedAt: 1_800_000_000_000,
+  };
+  let saved = true;
+  mockStore.getBookmarks.mockImplementation(() => saved ? [bookmark] : []);
+  mockStore.toggleBookmark.mockImplementationOnce(() => { throw new Error('disk busy'); })
+    .mockImplementation(() => { saved = false; });
+  const view = await render(<App />);
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.saved') }));
+  const removeLabel = `${translate('en', 'nav.removeBookmark')} The Root of All Things`;
+  await fireEvent.press(view.getByRole('button', { name: removeLabel }));
+  expect(await view.findByRole('alert')).toBeTruthy();
+  await fireEvent.press(view.getByRole('button', { name: removeLabel }));
+  await waitFor(() => expect(view.queryByRole('alert')).toBeNull());
+  expect(await view.findByText(translate('en', 'saved.noBookmarks'))).toBeTruthy();
+  await view.unmount();
+});
+
 
 test('backup export waits for failed reading progress and retries before sharing', async () => {
+  mockPlayback.flush.mockReset().mockReturnValue(true);
+  mockStore.exportSnapshot.mockClear();
+  (Sharing.isAvailableAsync as jest.Mock).mockReset().mockResolvedValue(true);
+  (Sharing.shareAsync as jest.Mock).mockClear();
   mockStore.saveReading.mockImplementation(() => { throw new Error('reading store unavailable'); });
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const view = await render(<App />);
@@ -984,6 +1583,71 @@ test('a failed saved-history read shows a retry action and clears after storage 
   await view.unmount();
 });
 
+test('a non-Error history read failure keeps Home usable and uses the localized fallback', async () => {
+  mockStore.listReadings.mockImplementationOnce(() => { throw 'sqlite returned no result'; });
+  const view = await render(<App />);
+  expect(await view.findByText(translate('en', 'error.progressRead'))).toBeTruthy();
+  expect(view.getByRole('header', { name: translate('en', 'home.title') })).toBeTruthy();
+  await view.unmount();
+});
+
+test('audio resolution can be cancelled without starting a stale request', async () => {
+  const pageUrl = 'https://streamentry.github.io/kinh-tang-pali/sutta/mn/mn1/';
+  const version = { id: 'original', label: 'Vietnamese 2026', description: 'Sutta', kind: 'sutta',
+    url: 'https://audio.example.org/mn1.mp3', duration_seconds: 120,
+    scripture_start_seconds: 0, start_seconds: 0, review_status: 'approved' };
+  mockStore.listListenings.mockReturnValue([{
+    track: { uid: 'mn1', title: 'The Root of All Things', pageUrl, version },
+    position: 20, duration: 120, completed: false, rate: 1, updatedAt: 1_800_000_000_000,
+  }]);
+  let abortCount = 0;
+  const savedFetch = global.fetch;
+  global.fetch = jest.fn((_input: RequestInfo | URL, options?: RequestInit) => new Promise((_resolve, reject) => {
+    options?.signal?.addEventListener('abort', () => { abortCount++; reject(new DOMException('cancelled', 'AbortError')); });
+  })) as never;
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    const view = await render(<App />);
+    const label = translate('en', 'listening.continue', { title: 'The Root of All Things', version: version.label });
+    await fireEvent.press(await view.findByRole('button', { name: label }));
+    expect(await view.findByText(translate('en', 'error.latestAudioLoading'))).toBeTruthy();
+    await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.cancelAudio') }));
+    await waitFor(() => expect(abortCount).toBe(1));
+    expect(mockPlayback.playTrack).not.toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
+    await fireEvent.press(await view.findByRole('button', { name: label }));
+    expect(await view.findByText(translate('en', 'error.latestAudioLoading'))).toBeTruthy();
+    await view.unmount();
+    expect(abortCount).toBe(2);
+  } finally { global.fetch = savedFetch; alert.mockRestore(); }
+});
+
+test('a late playlist response cannot restart audio after the user cancels', async () => {
+  const savedTrack = track('mn1');
+  mockStore.listListenings.mockReturnValue([{
+    track: savedTrack, position: 20, duration: savedTrack.version.duration_seconds,
+    completed: false, rate: 1, updatedAt: 1_800_000_000_000,
+  }]);
+  let finishPlaylist!: (value: Awaited<ReturnType<typeof CurrentAudio.currentAudioPlaylist>>) => void;
+  jest.spyOn(CurrentAudio, 'currentAudioPlaylist').mockImplementation(() => new Promise(resolve => { finishPlaylist = resolve; }));
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<App />);
+  const label = translate('en', 'listening.continue', {
+    title: 'The Root of All Things', version: localizeAudioVersionMetadata('en', savedTrack.version).label,
+  });
+  await fireEvent.press(await view.findByRole('button', { name: label }));
+  expect(await view.findByText(translate('en', 'error.latestAudioLoading'))).toBeTruthy();
+  await fireEvent.press(view.getByRole('button', { name: translate('en', 'nav.cancelAudio') }));
+  await act(async () => {
+    finishPlaylist({ track: savedTrack, previous: [], next: [track('mn2')] });
+    await Promise.resolve();
+  });
+  expect(mockPlayback.playTrack).not.toHaveBeenCalled();
+  expect(alert).not.toHaveBeenCalled();
+  await view.unmount();
+  alert.mockRestore();
+});
+
 test('reader audio selection reaches the native queue with English metadata', async () => {
   const database = new OfflineTextDatabase();
   const playlist = await database.getAudioPlaylist('mn');
@@ -1019,6 +1683,10 @@ test('hardware Back exits Saved, then closes a reading, and stays on Home', asyn
   });
   const view = await render(<App />);
   expect(pressBack()).toBe(false);
+
+  await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.library') }));
+  await act(async () => { expect(pressBack()).toBe(true); });
+  await waitFor(() => expect(view.getByRole('header', { name: translate('en', 'home.title') })).toBeTruthy());
 
   await fireEvent.press(view.getByRole('tab', { name: translate('en', 'tab.saved') }));
   await act(async () => { expect(pressBack()).toBe(true); });

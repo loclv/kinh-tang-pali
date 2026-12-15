@@ -35,8 +35,8 @@ LOCALES = {"vi": "vi", "en": "en-US"}  # app-identity key -> Play language
 BASE = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{PACKAGE}"
 UPLOAD = f"https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/{PACKAGE}"
 RELEASE_NOTES = {
-    "vi": "Đọc và tìm kinh ngoại tuyến bằng English hoặc Việt 2026. Chia sẻ bài kinh, lưu ghi chú riêng và hẹn lời nhắc hằng ngày.",
-    "en-US": "Read and search offline in English or Vietnamese 2026. Share suttas, keep private notes, and set a quiet daily reminder.",
+    "vi": "Audio tiếp tục chuyển bài khi ứng dụng chạy nền và khi khóa màn hình. Có thể dừng sau bài đang nghe. Lời nhắc mở bài đọc hoặc nghe gần nhất; không tự phát audio.",
+    "en-US": "Audio advances reliably in the background and with the screen locked. Stop after the current sutta. Daily reminders open your latest reading or listening place; audio starts only when you tap Play.",
 }
 _token: dict = {}
 
@@ -87,54 +87,84 @@ def _png(path: Path) -> bytes:
     return path.read_bytes()
 
 
+def discard_edit(edit_url: str, edit_id: str) -> None:
+    try:
+        call("DELETE", edit_url)
+    except Exception as cleanup_error:
+        print(f"warning: could not delete uncommitted Play edit {edit_id}: {cleanup_error}", file=sys.stderr)
+
+
 def publish(media: Path, version_code: int, status: str) -> None:
-    edit = call("POST", f"{BASE}/edits", {})["id"]
-    base, upload = f"{BASE}/edits/{edit}", f"{UPLOAD}/edits/{edit}"
-    urls = IDENTITY["urls"]
-    call("PUT", f"{base}/details", {"defaultLanguage": LOCALES[IDENTITY["defaultLocale"]],
-                                    "contactEmail": urls["contactEmail"], "contactWebsite": urls["support"]})
+    aab = APP / f"build/release/kinh-tang-pali-android-{version_code}.aab"
+    if version_code < 1 or not aab.is_file():
+        raise PlayError(f"missing release bundle for versionCode {version_code}: {aab}")
+    assets: dict[str, dict[str, list[Path]]] = {}
+    required = [media / "play/icon-512.png", media / "play/feature-1024x500.png"]
     for key, lang in LOCALES.items():
         phone = listing_screenshots(media, "android-phone", key)
         tablet = listing_screenshots(media, "android-tablet-10", key)
         if len(phone) < 2:
             raise PlayError(f"Play needs at least two phone screenshots for {lang}")
-        listing = IDENTITY["storeListings"][key]
-        call("PUT", f"{base}/listings/{lang}", {"language": lang, "title": listing["title"],
-                                                "shortDescription": listing["shortDescription"],
-                                                "fullDescription": "\n".join(listing["description"])})
-        images = {"icon": [media / "play/icon-512.png"], "featureGraphic": [media / "play/feature-1024x500.png"],
-                  "phoneScreenshots": phone[:8], "tenInchScreenshots": tablet[:8]}
-        for kind, files in images.items():
-            # No tablet replacement is provided: keep any existing Play tablet
-            # gallery instead of deleting it as a side effect of this release.
-            if kind == "tenInchScreenshots" and not files:
-                continue
-            call("DELETE", f"{base}/listings/{lang}/{kind}")
-            for file in files:
-                call("POST", f"{upload}/listings/{lang}/{kind}?uploadType=media", raw=_png(file),
-                     content_type="image/png")
-        print(f"listing {lang}: {len(phone[:8])} phone, {len(tablet[:8])} tablet screenshots", flush=True)
-    aab = APP / f"build/release/kinh-tang-pali-android-{version_code}.aab"
-    known = [b["versionCode"] for b in call("GET", f"{base}/bundles").get("bundles", [])]
-    if version_code not in known:
-        bundle = call("POST", f"{upload}/bundles?uploadType=media", raw=aab.read_bytes(),
-                      content_type="application/octet-stream")
-        if bundle["versionCode"] != version_code:
-            raise PlayError(f"uploaded versionCode {bundle['versionCode']} != {version_code}")
-        print("bundle uploaded", bundle["versionCode"], bundle.get("sha256"), flush=True)
-    release = {"name": IDENTITY["version"], "versionCodes": [str(version_code)], "status": status,
-               "releaseNotes": [{"language": lang, "text": text} for lang, text in RELEASE_NOTES.items()]}
-    call("PUT", f"{base}/tracks/production", {"track": "production", "releases": [release]})
-    call("POST", f"{base}:commit")
-    print("committed", status, flush=True)
+        assets[lang] = {"icon": [required[0]], "featureGraphic": [required[1]],
+                        "phoneScreenshots": phone[:8], "tenInchScreenshots": tablet[:8]}
+        required.extend(phone[:8])
+        required.extend(tablet[:8])
+    missing = [path for path in required if not path.is_file()]
+    if missing:
+        raise PlayError("missing Play listing media: " + ", ".join(str(path) for path in missing))
+
+    edit = call("POST", f"{BASE}/edits", {})["id"]
+    base, upload = f"{BASE}/edits/{edit}", f"{UPLOAD}/edits/{edit}"
+    committed = False
+    try:
+        urls = IDENTITY["urls"]
+        call("PUT", f"{base}/details", {"defaultLanguage": LOCALES[IDENTITY["defaultLocale"]],
+                                        "contactEmail": urls["contactEmail"], "contactWebsite": urls["support"]})
+        for key, lang in LOCALES.items():
+            listing = IDENTITY["storeListings"][key]
+            call("PUT", f"{base}/listings/{lang}", {"language": lang, "title": listing["title"],
+                                                    "shortDescription": listing["shortDescription"],
+                                                    "fullDescription": "\n".join(listing["description"])})
+            for kind, files in assets[lang].items():
+                # No tablet replacement is provided: keep any existing Play tablet
+                # gallery instead of deleting it as a side effect of this release.
+                if kind == "tenInchScreenshots" and not files:
+                    continue
+                call("DELETE", f"{base}/listings/{lang}/{kind}")
+                for file in files:
+                    call("POST", f"{upload}/listings/{lang}/{kind}?uploadType=media", raw=_png(file),
+                         content_type="image/png")
+            print(f"listing {lang}: {len(assets[lang]['phoneScreenshots'])} phone, "
+                  f"{len(assets[lang]['tenInchScreenshots'])} tablet screenshots", flush=True)
+
+        known = [b["versionCode"] for b in call("GET", f"{base}/bundles").get("bundles", [])]
+        if version_code not in known:
+            bundle = call("POST", f"{upload}/bundles?uploadType=media", raw=aab.read_bytes(),
+                          content_type="application/octet-stream")
+            if bundle["versionCode"] != version_code:
+                raise PlayError(f"uploaded versionCode {bundle['versionCode']} != {version_code}")
+            print("bundle uploaded", bundle["versionCode"], bundle.get("sha256"), flush=True)
+        release = {"name": IDENTITY["version"], "versionCodes": [str(version_code)], "status": status,
+                   "releaseNotes": [{"language": lang, "text": text} for lang, text in RELEASE_NOTES.items()]}
+        call("PUT", f"{base}/tracks/production", {"track": "production", "releases": [release]})
+        call("POST", f"{base}:commit")
+        committed = True
+        print("committed", status, flush=True)
+    except BaseException:
+        if not committed:
+            discard_edit(base, edit)
+        raise
 
 
 def status() -> None:
     edit = call("POST", f"{BASE}/edits", {})["id"]
-    track = call("GET", f"{BASE}/edits/{edit}/tracks/production")
-    for release in track.get("releases", []):
-        print("production", release.get("name"), release.get("status"), release.get("versionCodes"))
-    call("DELETE", f"{BASE}/edits/{edit}")
+    base = f"{BASE}/edits/{edit}"
+    try:
+        track = call("GET", f"{base}/tracks/production")
+        for release in track.get("releases", []):
+            print("production", release.get("name"), release.get("status"), release.get("versionCodes"))
+    finally:
+        discard_edit(base, edit)
 
 
 def main(argv: list[str]) -> int:

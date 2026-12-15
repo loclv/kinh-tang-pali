@@ -90,3 +90,23 @@ test('manifest cleanup is safe when Android has no application element', () => {
     { $: { 'android:name': 'com.google.android.c2dm.permission.RECEIVE', 'tools:node': 'remove' } },
   ]);
 });
+
+test('remote component lists can be absent in a bare Android application manifest', () => {
+  const result = stripRemoteNotificationWiring({
+    manifest: {
+      $: { 'xmlns:android': 'http://schemas.android.com/apk/res/android' },
+      application: [{ $: { 'android:name': '.MainApplication' } }],
+    },
+  } as unknown as Manifest).manifest.application?.[0];
+  assert.deepEqual(result?.service, [
+    { $: { 'android:name': 'expo.modules.notifications.service.ExpoFirebaseMessagingService', 'tools:node': 'remove' } },
+    { $: { 'android:name': 'com.google.firebase.messaging.FirebaseMessagingService', 'tools:node': 'remove' } },
+    { $: { 'android:name': 'com.google.firebase.components.ComponentDiscoveryService', 'tools:node': 'remove' } },
+  ]);
+  assert.deepEqual(result?.receiver, [
+    { $: { 'android:name': 'com.google.firebase.iid.FirebaseInstanceIdReceiver', 'tools:node': 'remove' } },
+  ]);
+  assert.deepEqual(result?.provider, [
+    { $: { 'android:name': 'com.google.firebase.provider.FirebaseInitProvider', 'tools:node': 'remove' } },
+  ]);
+});

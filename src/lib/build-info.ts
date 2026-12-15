@@ -27,7 +27,7 @@ export function formatBuildTime(date: Date): string {
 }
 
 /** CI's commit first (GitHub Actions sets GITHUB_SHA); otherwise ask git; otherwise none. */
-export function resolveCommit(env: NodeJS.ProcessEnv = process.env, git: () => string = readGitHead): string | null {
+export function resolveCommit(env: Partial<NodeJS.ProcessEnv> = process.env, git: () => string = readGitHead): string | null {
   const fromEnv = env.GITHUB_SHA?.trim();
   if (fromEnv && /^[0-9a-f]{7,40}$/i.test(fromEnv)) return fromEnv.slice(0, 7);
   try {

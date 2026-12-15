@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Slider from '@react-native-community/slider';
 import type { usePlayback } from './usePlayback';
 import { colors } from './theme';
-import { Button, clock, Icon, IconButton, ui } from './ui';
+import { Button, clock, Icon, IconButton, InfoRow, pressFeedback, ui } from './ui';
 import { trackKey, type NativeTrack } from '../../../src/lib/native/protocol';
 import { SeekInteraction } from './seek-interaction';
 import { useLanguage } from './LanguageProvider';
@@ -60,7 +60,7 @@ export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction,
         <View style={styles.transport}>
           <Pressable accessibilityRole="button" accessibilityLabel={t('player.back15')} onPress={() => playback.skip(-15)} style={styles.skip}><Icon name="play-back-outline" size={26} /><Text style={ui.small}>{t('player.back15Visible')}</Text></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={status.playing ? t('player.pause') : status.loading ? t('player.cancelWait') : t('player.play')}
-            onPress={playback.toggle} style={({ pressed }) => [styles.play, pressed && ui.pressed]}>
+            onPress={playback.toggle} style={({ pressed }) => pressFeedback(styles.play, pressed)}>
             {status.loading ? <ActivityIndicator color={colors.onAccent} /> : <Icon name={status.playing ? 'pause' : 'play'} color={colors.onAccent} size={32} />}
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={t('player.forward15')} onPress={() => playback.skip(15)} style={styles.skip}><Icon name="play-forward-outline" size={26} /><Text style={ui.small}>{t('player.forward15Visible')}</Text></Pressable>
@@ -70,7 +70,9 @@ export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction,
             <Icon name="play-skip-forward-outline" size={20} />
             <View style={ui.grow}><Text style={ui.body}>{t('player.autoNext')}</Text>
               <Text style={ui.small}>{status.queueRemaining
-                ? t('player.autoNextQueued', { count: formatNumber(status.queueRemaining, language) })
+                ? status.autoNext
+                  ? t('player.autoNextWillContinue', { count: formatNumber(status.queueRemaining, language) })
+                  : t('player.autoNextQueued', { count: formatNumber(status.queueRemaining, language) })
                 : t('player.autoNextHint')}</Text>
             </View>
           </View>
@@ -79,6 +81,9 @@ export function PlayerSheet({ visible, onClose, playback, onRead, onInteraction,
             onValueChange={playback.setAutoNext} trackColor={{ false: colors.line, true: colors.accentSoft }}
             thumbColor={status.autoNext ? colors.accent : colors.muted} ios_backgroundColor={colors.line} />
         </View>
+        {status.autoNext && status.queueRemaining > 0 && !status.stopAfterCurrent &&
+          <Button secondary icon="moon-outline" onPress={playback.stopAfterCurrent}>{t('player.endAfterSutta')}</Button>}
+        {status.stopAfterCurrent && <InfoRow icon="moon-outline">{t('player.willEndAfterSutta')}</InfoRow>}
         {playback.queueNotice && <View style={ui.warning}>
           <Text accessibilityRole="alert" style={ui.warningText}>{playback.queueNotice}</Text>
         </View>}

@@ -223,6 +223,62 @@ test('invalid seek with an open track and missing manual queue neighbors are no-
   assert.equal(controller.getSnapshot().track?.uid, 'mn1');
 });
 
+test('manual next and previous stay paused after the current native session has failed', async t => {
+  const next = harness(); t.after(next.controller.dispose);
+  next.controller.playTrack(track('mn1'), undefined, [track('mn2')]); await load(next.players[0]);
+  next.players[0].emit({ error: 'network disconnected' });
+  assert.equal(next.controller.nextTrack(), true);
+  await load(next.players[1]);
+  assert.equal(next.controller.getSnapshot().track?.uid, 'mn2');
+  assert.equal(next.players[1].playCalls, 0);
+
+  const previous = harness(); t.after(previous.controller.dispose);
+  previous.controller.playTrack(track('mn1'), undefined, [track('mn2')]); await load(previous.players[0]);
+  assert.equal(previous.controller.nextTrack(), true);
+  await load(previous.players[1]);
+  previous.players[1].emit({ error: 'network disconnected' });
+  assert.equal(previous.controller.previousTrack(), true);
+  await load(previous.players[2]);
+  assert.equal(previous.controller.getSnapshot().track?.uid, 'mn1');
+  assert.equal(previous.players[2].playCalls, 0);
+});
+
+test('resume is safe without a native session and defers play until a loading session is ready', async t => {
+  const idle = harness(); t.after(idle.controller.dispose);
+  const idleInternals = idle.controller as unknown as { resume(): void };
+  idleInternals.resume();
+  assert.equal(idle.players.length, 0);
+
+  const loading = harness(); t.after(loading.controller.dispose);
+  loading.controller.playTrack(track());
+  const internals = loading.controller as unknown as { resume(): void };
+  internals.resume();
+  assert.equal(loading.players[0].playCalls, 0);
+  await load(loading.players[0]);
+  assert.equal(loading.players[0].playCalls, 1);
+});
+
+test('a duplicate restoring callback and a retired session cannot start another seek', async t => {
+  const { controller, players } = harness(); t.after(controller.dispose);
+  controller.playTrack(track());
+  const internals = controller as unknown as {
+    session: object | null;
+    restore(session: object): Promise<void>;
+  };
+  const session = internals.session!;
+  players[0].deferSeek = true;
+  const firstRestore = internals.restore(session);
+  const duplicateRestore = internals.restore(session);
+  assert.equal(players[0].seekCalls.length, 1);
+  players[0].finishSeek?.();
+  await Promise.all([firstRestore, duplicateRestore]);
+  assert.equal(players[0].seekCalls.length, 1);
+
+  controller.stop();
+  await internals.restore(session);
+  assert.equal(players[0].seekCalls.length, 1);
+});
+
 test('a native player creation failure is visible and does not leave a half-loaded session', t => {
   const controller = new PlaybackController(new ProgressStore(new MemoryBackend()), {
     prepare: async () => {},

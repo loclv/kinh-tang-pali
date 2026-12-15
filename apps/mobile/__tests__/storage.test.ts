@@ -3,7 +3,7 @@ import { openProgressStore, ProgressStorageError } from '../src/storage';
 
 jest.mock('expo-sqlite', () => ({ openDatabaseSync: jest.fn() }));
 
-function database(version: number) {
+function database(version: number | null) {
   const records = new Map<string, { value: string; updatedAt: number }>();
   let userVersion = version;
   return {
@@ -70,6 +70,15 @@ test('existing schema skips migration and database adapter supports listing and 
   expect(db.runSync).toHaveBeenCalledWith(expect.stringContaining('DELETE'), 'bookmark', expect.any(String));
 });
 
+test('missing SQLite user version uses the initial schema and backup imports use one transaction', () => {
+  const db = database(null);
+  (openDatabaseSync as jest.Mock).mockReturnValue(db);
+  const store = openProgressStore();
+  expect(db.withTransactionSync).toHaveBeenCalledTimes(1);
+  store.importSnapshot(store.exportSnapshot(), 'https://streamentry.github.io/kinh-tang-pali/');
+  expect(db.withTransactionSync).toHaveBeenCalledTimes(2);
+});
+
 test('newer schema and SQLite open failures become visible storage errors', () => {
   const db = database(2);
   (openDatabaseSync as jest.Mock).mockReturnValueOnce(db);
@@ -78,4 +87,14 @@ test('newer schema and SQLite open failures become visible storage errors', () =
 
   (openDatabaseSync as jest.Mock).mockImplementationOnce(() => { throw new Error('disk failure'); });
   expect(() => openProgressStore()).toThrow(ProgressStorageError);
+});
+
+test('missing SQLite user-version defaults to the initial schema and backup import is transactional', () => {
+  const db = database(null);
+  (openDatabaseSync as jest.Mock).mockReturnValue(db);
+  const store = openProgressStore();
+  expect(db.withTransactionSync).toHaveBeenCalledTimes(1);
+  const snapshot = store.exportSnapshot();
+  store.importSnapshot(snapshot, 'https://streamentry.github.io/kinh-tang-pali/');
+  expect(db.withTransactionSync).toHaveBeenCalledTimes(2);
 });
