@@ -38,6 +38,7 @@ RELEASE_NOTES = {
     "vi": "Audio tiếp tục chuyển bài khi ứng dụng chạy nền và khi khóa màn hình. Có thể dừng sau bài đang nghe. Lời nhắc mở bài đọc hoặc nghe gần nhất; không tự phát audio.",
     "en-US": "Audio advances reliably in the background and with the screen locked. Stop after the current sutta. Daily reminders open your latest reading or listening place; audio starts only when you tap Play.",
 }
+TOKEN_REQUEST_TIMEOUT_SECONDS = 30
 _token: dict = {}
 
 
@@ -61,7 +62,10 @@ def token() -> str:
                             "aud": "https://oauth2.googleapis.com/token", "iat": now, "exp": now + 3600},
                            sa["private_key"], algorithm="RS256")
     body = f"grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion={assertion}".encode()
-    with urllib.request.urlopen(urllib.request.Request("https://oauth2.googleapis.com/token", data=body)) as resp:
+    with urllib.request.urlopen(
+        urllib.request.Request("https://oauth2.googleapis.com/token", data=body),
+        timeout=TOKEN_REQUEST_TIMEOUT_SECONDS,
+    ) as resp:
         tok = json.loads(resp.read())
     _token.update(value=tok["access_token"], exp=now + tok["expires_in"])
     return _token["value"]

@@ -226,6 +226,13 @@ test('App Review notes describe the current Home and Saved navigation', () => {
   assert.ok(!asc.includes(`tabs 'Đang đọc' / 'Đang nghe'`));
 });
 
+test('Google Play OAuth token requests have a bounded timeout', () => {
+  const play = readFileSync(new URL('../../apps/mobile/scripts/store_play.py', import.meta.url), 'utf8');
+  assert.match(play, /TOKEN_REQUEST_TIMEOUT_SECONDS\s*=\s*30/);
+  assert.match(play,
+    /urlopen\(\s*urllib\.request\.Request\("https:\/\/oauth2\.googleapis\.com\/token", data=body\),\s*timeout=TOKEN_REQUEST_TIMEOUT_SECONDS\s*,?\s*\)/);
+});
+
 test('iOS upload instructions use current App Store Connect API key flags', () => {
   const release = readFileSync(new URL('../../apps/mobile/scripts/release-ios.sh', import.meta.url), 'utf8');
   assert.ok(release.includes('API_PRIVATE_KEYS_DIR="$(dirname "$ASC_KEY_PATH")"'));
