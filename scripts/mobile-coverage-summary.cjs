@@ -10,6 +10,17 @@ const getFile = file => {
   if (!merged.has(file)) merged.set(file, { lines: new Map(), statements: new Map(), branches: new Map(), functions: new Map() });
   return merged.get(file);
 };
+const executableLines = new Map();
+function isExecutableSourceLine(file, line) {
+  if (!executableLines.has(file)) {
+    try { executableLines.set(file, fs.readFileSync(file, 'utf8').split(/\r?\n/)); }
+    catch { executableLines.set(file, null); }
+  }
+  const source = executableLines.get(file)?.[line - 1];
+  // V8/source-map versions can assign a synthetic statement to a closing brace.
+  // Braces alone are syntax, so they are not executable coverage obligations.
+  return source === undefined || !/^\s*[}\])]+[;,]?\s*$/.test(source);
+}
 
 for (const report of reports) {
   if (!fs.existsSync(report)) {
@@ -20,6 +31,7 @@ for (const report of reports) {
     const file = path.resolve(rawFile);
     const target = getFile(file);
     for (const [id, location] of Object.entries(coverage.statementMap)) {
+      if (!isExecutableSourceLine(file, location.start.line)) continue;
       const key = `${location.start.line}:${location.start.column}-${location.end.line}:${location.end.column}`;
       target.statements.set(key, (target.statements.get(key) ?? false) || coverage.s[id] > 0);
       const line = location.start.line;

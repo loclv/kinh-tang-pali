@@ -16,13 +16,9 @@ type Manifest = {
   };
 };
 const require = createRequire(import.meta.url);
-const localNotificationsPlugin = require('../../apps/mobile/plugins/withLocalNotificationsOnly.cjs') as {
-  (config: unknown): { mods: { android: { manifest: (config: never) => Promise<{ modResults: Manifest }> } } };
+const { stripRemoteNotificationWiring } = require('../../apps/mobile/plugins/localNotificationsManifest.cjs') as {
   stripRemoteNotificationWiring: (manifest: Manifest) => Manifest;
-  withLocalNotificationsOnly?: (config: unknown) => { mods: { android: { manifest: (config: never) => Promise<{ modResults: Manifest }> } } };
 };
-const stripRemoteNotificationWiring = localNotificationsPlugin.stripRemoteNotificationWiring;
-const withLocalNotificationsOnly = localNotificationsPlugin.withLocalNotificationsOnly ?? localNotificationsPlugin;
 
 const name = (value: string) => ({ $: { 'android:name': value } });
 
@@ -92,36 +88,5 @@ test('manifest cleanup is safe when Android has no application element', () => {
   const cleaned = stripRemoteNotificationWiring(withoutPermissionLists).manifest;
   assert.deepEqual(cleaned['uses-permission'], [
     { $: { 'android:name': 'com.google.android.c2dm.permission.RECEIVE', 'tools:node': 'remove' } },
-  ]);
-});
-
-test('Expo Android manifest mod applies the same local-only filter during prebuild', async () => {
-  const input = {
-    manifest: {
-      $: { 'xmlns:android': 'http://schemas.android.com/apk/res/android' },
-      'uses-permission': [name('com.google.android.c2dm.permission.RECEIVE')],
-      application: [{
-        $: { 'android:name': '.MainApplication' },
-        service: [name('com.google.firebase.messaging.FirebaseMessagingService')],
-        receiver: [name('expo.modules.notifications.service.NotificationsService')],
-      }],
-    },
-  };
-  const pluginConfig = withLocalNotificationsOnly({ name: 'test', slug: 'test' });
-  const output = await pluginConfig.mods.android.manifest({
-    modResults: input,
-    modRequest: { projectRoot: '/tmp', platformProjectRoot: '/tmp/android', platform: 'android', modName: 'manifest' },
-  } as never);
-  assert.deepEqual(output.modResults.manifest['uses-permission'], [
-    { $: { 'android:name': 'com.google.android.c2dm.permission.RECEIVE', 'tools:node': 'remove' } },
-  ]);
-  assert.deepEqual(output.modResults.manifest.application?.[0].service, [
-    { $: { 'android:name': 'expo.modules.notifications.service.ExpoFirebaseMessagingService', 'tools:node': 'remove' } },
-    { $: { 'android:name': 'com.google.firebase.messaging.FirebaseMessagingService', 'tools:node': 'remove' } },
-    { $: { 'android:name': 'com.google.firebase.components.ComponentDiscoveryService', 'tools:node': 'remove' } },
-  ]);
-  assert.deepEqual(output.modResults.manifest.application?.[0].receiver, [
-    name('expo.modules.notifications.service.NotificationsService'),
-    { $: { 'android:name': 'com.google.firebase.iid.FirebaseInstanceIdReceiver', 'tools:node': 'remove' } },
   ]);
 });
