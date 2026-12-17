@@ -30,6 +30,16 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Restore pinned upstream caches
+        # Same cache as ci.yml — the deploy pays the same ~10k-file sync otherwise.
+        # Exact key only, no restore-keys: a stale restore could feed the sync
+        # scripts files from a different pin, and they skip readable files without
+        # re-checking the commit.
+        uses: actions/cache@v4
+        with:
+          path: .cache/upstream
+          key: pinned-upstream-${{ hashFiles('source/suttacentral.lock.json', 'source/navigation.lock.json', 'source/upstream-manifest.json') }}
+
       - name: Sync pinned source
         # The store tests assert against the pinned upstream layers, so this workflow needs
         # the same snapshot CI tests against; `npm run build` syncs anyway, but only after

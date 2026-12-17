@@ -25,6 +25,20 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
+          cache: npm
+      - name: Restore pinned upstream caches
+        # .cache/upstream holds the three pinned snapshots (bilara store, legacy
+        # Vietnamese HTML, navigation tree): ~10k files fetched one HTTPS request
+        # at a time, plus two partial git clones. The content is immutable per pin,
+        # so it caches cleanly. The key hashes every file that pins a snapshot —
+        # a pin bump is a clean miss. No restore-keys on purpose: sync-source skips
+        # any readable file without checking its commit, so a stale partial restore
+        # could test against the wrong snapshot. A miss simply re-syncs and the
+        # post-job save writes a fresh cache for the next run.
+        uses: actions/cache@v4
+        with:
+          path: .cache/upstream
+          key: pinned-upstream-${{ hashFiles('source/suttacentral.lock.json', 'source/navigation.lock.json', 'source/upstream-manifest.json') }}
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Sync pinned source

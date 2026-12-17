@@ -95,6 +95,14 @@ jobs:
       - name: Verify reader hydration and native audio handoff in a browser
         working-directory: .
         run: npm run test:native-bridge
+      - name: Restore pinned upstream caches
+        # Same shared cache as ci.yml — the offline database build needs the full
+        # pinned manifest snapshot. Exact key only; see ci.yml for why no
+        # restore-keys.
+        uses: actions/cache@v4
+        with:
+          path: .cache/upstream
+          key: pinned-upstream-${{ hashFiles('source/suttacentral.lock.json', 'source/navigation.lock.json', 'source/upstream-manifest.json') }}
       - name: Sync pinned content for the shared JSON database
         working-directory: .
         run: npm run source:sync:manifest
