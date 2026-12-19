@@ -229,7 +229,7 @@ const timestamp = (seconds: number) => `${Math.floor(seconds / 60)}:${Math.floor
         seek.setAttribute('aria-valuetext', `${format(currentTime)} / ${format(currentDuration)}`);
         progress.style.width = currentDuration > 0 ? `${Math.max(0, Math.min(100, currentTime / currentDuration * 100))}%` : '0%';
         const playing = Boolean(version && !audio.paused && !media.ended);
-        this.querySelector('[data-playback-state]')!.textContent = !version ? 'Audio phiên bản này chưa có' : playing ? 'Đang phát' : 'Bài đang chọn';
+        this.querySelector('[data-playback-state]')!.textContent = !version ? 'Audio phiên bản này chưa có' : playing ? 'Đang phát' : 'Đang tạm dừng';
         play.setAttribute('aria-pressed', String(playing));
         play.disabled = !version;
         play.setAttribute('aria-label', `${playing ? 'Tạm dừng' : 'Phát'} ${track.uid.toUpperCase()}${version ? ` · ${version.label}` : ''}`);
