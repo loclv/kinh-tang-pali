@@ -82,6 +82,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "0.9.10",
+    "@noble/ciphers": "2.4.0",
     "@types/node": "22.20.2",
     "c8": "12.0.0",
     "pagefind": "1.5.2",
