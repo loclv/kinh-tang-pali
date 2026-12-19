@@ -11,6 +11,11 @@ Nền tảng bản dịch Pāli → Việt theo **segment ID của SuttaCentral/
 qua trình phát native, và hỗ trợ sao lưu/khôi phục tiến độ. Kinh văn, giao diện đọc,
 tìm kiếm và metadata audio vẫn do website quản lý. Xem [hướng dẫn chạy và build](docs/mobile-app.md).
 
+📊 **Thống kê sử dụng ẩn danh:** bản website và ứng dụng chính thức gửi thống kê ẩn danh đến máy chủ riêng của dự án
+(mặc định bật, tắt được ở trang [Quyền riêng tư](src/pages/privacy.astro) hoặc trong Cài đặt của app). Không gửi nội dung đọc,
+từ khóa tìm kiếm hay địa chỉ trang; website vẫn dùng Google Analytics và công tắc này không điều khiển nó. Quyết định và cấu hình:
+[docs/telemetry-default-on-decision-2026-12-19.md](docs/telemetry-default-on-decision-2026-12-19.md).
+
 ✍️ **Dự án & biên tập bản dịch:** Lê Việt Hồng (Cư Sĩ Chánh Niệm)  
 🤖 **Hỗ trợ AI:** ChatGPT của OpenAI được sử dụng đáng kể trong quá trình tạo bản dịch đề xuất, đối chiếu nguồn, kiểm tra tính nhất quán và QA.  
 📮 **Liên hệ / góp ý / hỗ trợ:** [tostreamentry@gmail.com](mailto:tostreamentry@gmail.com)

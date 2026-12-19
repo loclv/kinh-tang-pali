@@ -8,7 +8,7 @@ const baseUrl = rawBaseUrl.endsWith('/') ? rawBaseUrl : `${rawBaseUrl}/`;
   <main id="main-content" tabindex="-1" class="page search-page">
     <p class="eyebrow">Tra cứu kinh văn</p>
     <h1>Tìm trong kinh văn</h1>
-    <form id="search-form" class="search-form" role="search">
+    <form id="search-form" class="search-form" role="search" data-telemetry-feature="search">
       <label class="visually-hidden" for="search-input">Từ khóa tìm kiếm</label>
       <input id="search-input" type="search" placeholder="Nhập tiếng Việt, Pāli, English hoặc UID…" autocomplete="off" />
       <button class="button primary" type="submit">Tìm</button>

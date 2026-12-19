@@ -151,5 +151,10 @@ const pageSchema = {
       import { installNativeBridge } from '../lib/native/web-bridge';
       installNativeBridge();
     </script>}
+    {!minimal && <script>
+      // Inert unless the build carries a telemetry configuration. Never runs on minimal pages, which have no privacy link.
+      import { siteTelemetry } from '../lib/telemetry/site';
+      siteTelemetry();
+    </script>}
   </body>
 </html>

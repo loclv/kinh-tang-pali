@@ -13,6 +13,7 @@ on:
       - 'source/suttacentral.lock.json'
       - 'source/upstream-manifest.json'
       - 'src/lib/native/**'
+      - 'src/lib/telemetry/**'
       - 'src/components/**'
       - 'src/layouts/**'
       - 'src/pages/**'
@@ -23,6 +24,7 @@ on:
       - 'tests/browser/native-bridge.mjs'
       - 'tests/unit/mobile*.test.ts'
       - 'tests/helpers/mobile.ts'
+      - 'tests/helpers/telemetry*'
       - 'package.json'
       - 'package-lock.json'
       - '.easignore'
@@ -40,6 +42,7 @@ on:
       - 'source/suttacentral.lock.json'
       - 'source/upstream-manifest.json'
       - 'src/lib/native/**'
+      - 'src/lib/telemetry/**'
       - 'src/components/**'
       - 'src/layouts/**'
       - 'src/pages/**'
@@ -50,6 +53,7 @@ on:
       - 'tests/browser/native-bridge.mjs'
       - 'tests/unit/mobile*.test.ts'
       - 'tests/helpers/mobile.ts'
+      - 'tests/helpers/telemetry*'
       - 'package.json'
       - 'package-lock.json'
       - '.easignore'
@@ -95,14 +99,15 @@ jobs:
       - name: Verify reader hydration and native audio handoff in a browser
         working-directory: .
         run: npm run test:native-bridge
-      - name: Restore pinned upstream caches
-        # Same shared cache as ci.yml — the offline database build needs the full
-        # pinned manifest snapshot. Exact key only; see ci.yml for why no
-        # restore-keys.
+      - name: Verify default-on usage statistics in a browser
+        working-directory: .
+        # Real telemetry module and consent script; the network is intercepted, nothing is sent.
+        run: npm run test:telemetry-browser
+      - name: Restore pinned Bilara cache
         uses: actions/cache@v4
         with:
-          path: .cache/upstream
-          key: pinned-upstream-${{ hashFiles('source/suttacentral.lock.json', 'source/navigation.lock.json', 'source/upstream-manifest.json') }}
+          path: .cache/upstream/suttacentral
+          key: pinned-bilara-${{ hashFiles('source/suttacentral.lock.json', 'source/upstream-manifest.json', 'source/explanation-references.json') }}
       - name: Sync pinned content for the shared JSON database
         working-directory: .
         run: npm run source:sync:manifest

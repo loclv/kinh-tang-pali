@@ -1,0 +1,81 @@
+---
+/**
+ * Off switch for anonymous usage statistics, shown only on the privacy page and only when the build carries a
+ * telemetry configuration. Statistics are on by default; pressing the switch turns them off, and pressing it again
+ * turns them back on. The script reveals the control after it knows the browser can honor the choice, so without
+ * JavaScript nothing misleading is shown.
+ */
+import { siteTelemetryConfig } from '../lib/telemetry/site';
+
+interface Props { lang: 'vi' | 'en' }
+const { lang } = Astro.props;
+const text = {
+  vi: {
+    label: 'Chia sẻ thống kê sử dụng ẩn danh', on: 'Bật', off: 'Tắt',
+    enabled: 'Đang bật. Bạn có thể tắt bất cứ lúc nào; khi tắt, mã cài đặt và hàng đợi chưa gửi bị xóa ngay trên trình duyệt này.',
+    disabled: 'Đã tắt. Không có gì được gửi, và thống kê giữ trạng thái tắt trên trình duyệt này cho đến khi bạn bật lại.',
+    failed: 'Không bật lại được trên trình duyệt này, nên thống kê vẫn tắt.',
+    blocked: 'Trình duyệt của bạn đang gửi tín hiệu Do Not Track hoặc Global Privacy Control, nên thống kê này luôn tắt.',
+    inApp: 'Trong ứng dụng, hãy bật hoặc tắt thống kê tại Cài đặt của ứng dụng.',
+  },
+  en: {
+    label: 'Share anonymous usage statistics', on: 'On', off: 'Off',
+    enabled: 'On. You can turn it off at any time; doing so deletes this browser’s install id and any unsent events immediately.',
+    disabled: 'Off. Nothing is sent, and it stays off in this browser until you turn it on again.',
+    failed: 'This browser could not turn it back on, so statistics stay off.',
+    blocked: 'Your browser sends Do Not Track or Global Privacy Control, so these statistics always stay off.',
+    inApp: 'In the app, turn statistics on or off in the app’s Settings.',
+  },
+}[lang];
+---
+{siteTelemetryConfig && (
+  <div class="telemetry-consent" data-telemetry-consent hidden
+    data-on={text.on} data-off={text.off} data-msg-enabled={text.enabled} data-msg-disabled={text.disabled}
+    data-msg-failed={text.failed} data-msg-blocked={text.blocked}>
+    <button class="button telemetry-toggle" type="button" aria-pressed="false" data-telemetry-toggle>
+      <span>{text.label}</span>: <span data-telemetry-state>{text.off}</span>
+    </button>
+    <p class="hint" role="status" data-telemetry-status></p>
+  </div>
+  <p class="hint" data-telemetry-in-app hidden>{text.inApp}</p>
+)}
+<script>
+  import { siteTelemetry } from '../lib/telemetry/site';
+  import { isCompanionUserAgent } from '../lib/native/protocol';
+
+  const telemetry = siteTelemetry();
+  const apply = (message?: 'enabled' | 'disabled' | 'failed') => {
+    for (const root of document.querySelectorAll<HTMLElement>('[data-telemetry-consent]')) {
+      const button = root.querySelector<HTMLButtonElement>('[data-telemetry-toggle]')!;
+      const state = root.querySelector<HTMLElement>('[data-telemetry-state]')!;
+      const status = root.querySelector<HTMLElement>('[data-telemetry-status]')!;
+      const enabled = telemetry.isEnabled();
+      button.setAttribute('aria-pressed', String(enabled));
+      button.disabled = telemetry.blocked;
+      state.textContent = enabled ? root.dataset.on! : root.dataset.off!;
+      if (telemetry.blocked) status.textContent = root.dataset.msgBlocked!;
+      else if (message) status.textContent = root.dataset[`msg${message[0].toUpperCase()}${message.slice(1)}`]!;
+    }
+  };
+
+  if (isCompanionUserAgent(navigator.userAgent)) {
+    for (const note of document.querySelectorAll<HTMLElement>('[data-telemetry-in-app]')) note.hidden = false;
+  } else if (telemetry.available) {
+    for (const root of document.querySelectorAll<HTMLElement>('[data-telemetry-consent]')) {
+      root.hidden = false;
+      root.querySelector<HTMLButtonElement>('[data-telemetry-toggle]')!.addEventListener('click', () => {
+        const wanted = !telemetry.isEnabled();
+        const result = telemetry.setEnabled(wanted);
+        apply(wanted && !result ? 'failed' : result ? 'enabled' : 'disabled');
+      });
+    }
+    apply(telemetry.isEnabled() ? 'enabled' : 'disabled');
+    // Another tab can turn it off while this page is open (the website module stops this tab), and a page restored from
+    // the back/forward cache missed that: show what is true, not what was true when the page was drawn. These listeners
+    // are added after the module's own, so the handle has already stood down when they run.
+    const refresh = () => apply(telemetry.isEnabled() ? undefined : 'disabled');
+    window.addEventListener('storage', refresh);
+    window.addEventListener('pageshow', refresh);
+    document.addEventListener('visibilitychange', refresh);
+  }
+</script>

@@ -8,6 +8,7 @@ import {
   type SourcePath,
 } from '../src/lib/canon/load';
 import { storeLayers } from '../src/lib/canon/layers';
+import { gitBlobHash } from '../src/lib/canon/navigation-source';
 
 const ROOT = process.cwd();
 const lock = loadLock();
@@ -46,17 +47,25 @@ const ATTEMPTS = 4;
 /** Upstream answering 404 means this edition simply does not cover this text. */
 class NotCoveredError extends Error {}
 
-async function fetchPinned(relativePath: SourcePath): Promise<string> {
+async function fetchPinned(relativePath: SourcePath, expectedBlob?: string): Promise<Buffer> {
   const url = `https://raw.githubusercontent.com/suttacentral/bilara-data/${commit}/${relativePath}`;
   let lastError: unknown;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     try {
-      const response = await fetch(url, { headers: { 'user-agent': 'kinh-tang-pali-build' } });
+      const response = await fetch(url, {
+        headers: { 'user-agent': 'kinh-tang-pali-build' },
+        signal: AbortSignal.timeout(45000),
+      });
       if (response.status === 404) throw new NotCoveredError(relativePath);
       if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
-      const text = await response.text();
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (expectedBlob !== undefined && gitBlobHash(bytes) !== expectedBlob) {
+        throw new Error(`Download does not match manifest blob ${expectedBlob}`);
+      }
+      const text = bytes.toString('utf8');
       JSON.parse(text);
-      return text.normalize('NFC');
+      // Preserve the pinned bytes exactly for manifest sync.
+      return expectedBlob === undefined ? Buffer.from(text.normalize('NFC')) : bytes;
     } catch (error) {
       if (error instanceof NotCoveredError) throw error;
       lastError = error;
@@ -66,25 +75,24 @@ async function fetchPinned(relativePath: SourcePath): Promise<string> {
   throw new Error(`Failed ${relativePath}: ${String(lastError)} (${url})`);
 }
 
-async function syncOne(relativePath: SourcePath, force: boolean): Promise<boolean> {
+async function syncOne(relativePath: SourcePath, force: boolean, expectedBlob?: string): Promise<boolean> {
   const destination = upstreamFile(relativePath);
   // `existsSync` is not enough on this volume. A file can be listed by the directory
   // yet fail to open — the APFS behaviour recorded in
   // docs/apfs-orphan-incident-2026-09-27.md — and then the sync would treat it as
   // present, skip the download, and fail on the read. A file we cannot actually read
   // is not cached, so it is re-fetched.
-  if (!force && isReadableFile(destination)) return false;
-  const text = await fetchPinned(relativePath);
+  if (!force && hasCachedFile(destination, expectedBlob)) return false;
+  const bytes = await fetchPinned(relativePath, expectedBlob);
   mkdirSync(path.dirname(destination), { recursive: true });
-  writeFileSync(destination, text, 'utf8');
+  writeFileSync(destination, bytes);
   return true;
 }
 
-function isReadableFile(file: string): boolean {
-  if (!existsSync(file)) return false;
+function hasCachedFile(file: string, expectedBlob?: string): boolean {
   try {
-    readFileSync(file);
-    return true;
+    const bytes = readFileSync(file);
+    return expectedBlob === undefined || gitBlobHash(bytes) === expectedBlob;
   } catch {
     return false;
   }
@@ -163,7 +171,7 @@ async function syncLayer(
   const notCoveredSet = new Set(notCovered);
   for (const p of paths) {
     if (notCoveredSet.has(p)) continue;
-    if (!isReadableFile(upstreamFile(p))) {
+    if (!hasCachedFile(upstreamFile(p))) {
       failed.push({ path: p, error: 'reported a download but is not readable on disk' });
     }
   }
@@ -209,14 +217,14 @@ if (syncManifest) {
   let fetched = 0;
   const failures: string[] = [];
   for (const edition of manifest.editions) {
-    const names = Object.keys(edition.files);
+    const entries = Object.entries(edition.files);
     let editionFetched = 0;
-    const outcomes = await pool(names, concurrency, async (name) => {
+    const outcomes = await pool(entries, concurrency, async ([name, expectedBlob]) => {
+      const relativePath: SourcePath = `${edition.path}/${name}`;
       try {
-        return { ok: true as const, downloaded: await syncOne(`${edition.path}/${name}`, args.force) };
+        return { ok: true as const, downloaded: await syncOne(relativePath, args.force, expectedBlob) };
       } catch (error) {
-        if (error instanceof NotCoveredError) return { ok: true as const, downloaded: false };
-        return { ok: false as const, error: String(error) };
+        return { ok: false as const, error: `${relativePath}: ${String(error)}` };
       }
     });
     for (const outcome of outcomes) {
@@ -226,9 +234,9 @@ if (syncManifest) {
         failures.push(outcome.error);
       }
     }
-    total += names.length;
+    total += entries.length;
     fetched += editionFetched;
-    console.log(`  ${edition.layerId.padEnd(19)} ${String(names.length).padStart(5)} file(s), ${editionFetched} downloaded`);
+    console.log(`  ${edition.layerId.padEnd(19)} ${String(entries.length).padStart(5)} file(s), ${editionFetched} downloaded`);
   }
   if (failures.length > 0) {
     for (const message of failures.slice(0, 20)) console.error(`FAILED: ${message}`);
@@ -241,7 +249,7 @@ if (syncManifest) {
   for (const edition of manifest.editions) {
     for (const name of Object.keys(edition.files)) {
       const relativePath = `${edition.path}/${name}` as SourcePath;
-      if (!isReadableFile(upstreamFile(relativePath))) {
+      if (!hasCachedFile(upstreamFile(relativePath))) {
         console.error(`MISSING: ${relativePath} — pinned by the manifest but not readable on disk`);
         failures.push(`missing ${relativePath}`);
       }
@@ -251,7 +259,7 @@ if (syncManifest) {
     console.error(`Manifest sync failed for ${failures.length} path(s).`);
     process.exit(1);
   }
-  console.log(`Manifest source ready: ${total} path(s) across ${manifest.editions.length} edition(s), ${fetched} downloaded.`);
+  console.log(`Manifest source ready: ${total} path(s) verified across ${manifest.editions.length} edition(s), ${fetched} downloaded.`);
   process.exit(0);
 }
 

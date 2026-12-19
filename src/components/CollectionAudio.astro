@@ -64,7 +64,9 @@ const timestamp = (seconds: number) => `${Math.floor(seconds / 60)}:${Math.floor
               <span aria-hidden="true">←</span><span class="collection-control-long">Bài trước</span><span class="collection-control-short">Trước</span>
             </button>
             <button class="listen-play" type="button" data-master-play aria-label={`Phát ${first.uid.toUpperCase()}`} aria-pressed="false">
-              <span aria-hidden="true">▶</span><span data-play-label>Phát</span>
+              <span class="listen-icon" data-play-icon aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7Z" fill="currentColor" /></svg></span>
+              <span class="listen-icon" data-pause-icon aria-hidden="true" hidden><svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zm6 0h4v14h-4z" fill="currentColor" /></svg></span>
+              <span data-play-label>Phát</span>
             </button>
             <button class="listen-neighbour" type="button" data-next aria-label="Bài audio tiếp theo">
               <span class="collection-control-long">Bài tiếp</span><span class="collection-control-short">Tiếp</span><span aria-hidden="true">→</span>
@@ -227,11 +229,13 @@ const timestamp = (seconds: number) => `${Math.floor(seconds / 60)}:${Math.floor
         seek.setAttribute('aria-valuetext', `${format(currentTime)} / ${format(currentDuration)}`);
         progress.style.width = currentDuration > 0 ? `${Math.max(0, Math.min(100, currentTime / currentDuration * 100))}%` : '0%';
         const playing = Boolean(version && !audio.paused && !media.ended);
-        this.querySelector('[data-playback-state]')!.textContent = !version ? 'Audio phiên bản này chưa có' : playing ? 'Đang phát' : 'Bài đang chọn';
+        this.querySelector('[data-playback-state]')!.textContent = !version ? 'Audio phiên bản này chưa có' : playing ? 'Đang phát' : 'Đang tạm dừng';
         play.setAttribute('aria-pressed', String(playing));
         play.disabled = !version;
         play.setAttribute('aria-label', `${playing ? 'Tạm dừng' : 'Phát'} ${track.uid.toUpperCase()}${version ? ` · ${version.label}` : ''}`);
         this.querySelector('[data-play-label]')!.textContent = playing ? 'Tạm dừng' : 'Phát';
+        this.querySelector('[data-play-icon]')!.toggleAttribute('hidden', playing);
+        this.querySelector('[data-pause-icon]')!.toggleAttribute('hidden', !playing);
         previous.disabled = stepAudioIndex(activeIndex, tracks.length, -1) === null;
         next.disabled = stepAudioIndex(activeIndex, tracks.length, 1) === null;
         const openTrack = this.querySelector<HTMLAnchorElement>('[data-open-track]')!;

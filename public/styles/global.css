@@ -273,6 +273,9 @@ details > :last-child:not(summary) { margin-bottom: var(--space-4); }
 .column-tabs { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .column-tab { appearance: none; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-height: var(--control-height); padding: var(--space-2) var(--space-3); border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); }
 .column-tab[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.telemetry-consent { margin: var(--space-4) 0 var(--space-5); max-width: 72ch; }
+.telemetry-toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.telemetry-toggle:disabled { color: var(--muted); border-style: dashed; background: var(--surface-soft); cursor: not-allowed; }
 .column-tab .tab-title { font-size: .75rem; font-weight: 600; }
 .column-tab .tab-count { font-size: .6875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .column-tab.unavailable { color: var(--muted); cursor: not-allowed; border-style: dashed; background: var(--surface-soft); }

@@ -79,13 +79,11 @@ jobs:
       - name: Install root build tools
         working-directory: .
         run: npm ci --no-audit --no-fund
-      - name: Restore pinned upstream caches
-        # Same shared cache as ci.yml. Exact key only; see ci.yml for why no
-        # restore-keys.
+      - name: Restore pinned Bilara cache
         uses: actions/cache@v4
         with:
-          path: .cache/upstream
-          key: pinned-upstream-${{ hashFiles('source/suttacentral.lock.json', 'source/navigation.lock.json', 'source/upstream-manifest.json') }}
+          path: .cache/upstream/suttacentral
+          key: pinned-bilara-${{ hashFiles('source/suttacentral.lock.json', 'source/upstream-manifest.json', 'source/explanation-references.json') }}
       - name: Sync pinned source data
         working-directory: .
         run: npm run source:sync:manifest
