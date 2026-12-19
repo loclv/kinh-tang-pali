@@ -27,14 +27,16 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - name: Restore pinned Bilara cache
+        id: bilara-cache
         # Manifest sync verifies restored files by git blob hash before using them.
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: .cache/upstream/suttacentral
           key: pinned-bilara-${{ hashFiles('source/suttacentral.lock.json', 'source/upstream-manifest.json', 'source/explanation-references.json') }}
       - name: Restore pinned sc-data checkouts
+        id: sc-data-cache
         # Only CI and Pages sync these checkouts. Both run the pin checks after restoring.
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             .cache/upstream/sc-data
@@ -56,6 +58,12 @@ jobs:
         # effect of what has been translated, so no future text can silently un-skip a
         # whole-catalogue test.
         run: npm run source:sync:manifest
+      - name: Save verified Bilara cache
+        if: steps.bilara-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/upstream/suttacentral
+          key: ${{ steps.bilara-cache.outputs.cache-primary-key }}
       - name: Sync pinned legacy Vietnamese HTML
         # The whole-text Vietnamese shown on sutta pages (SuttaCentral `sc-data`, pinned by
         # commit under `legacyHtml` in the lock). A sparse git checkout, so git verifies every
@@ -77,6 +85,14 @@ jobs:
         # A second implementation (Python, no shared code) re-derives membership, bundle order
         # and every name's provenance from the raw pinned files.
         run: npm run navigation:verify
+      - name: Save verified sc-data checkouts
+        if: steps.sc-data-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .cache/upstream/sc-data
+            .cache/upstream/sc-data-navigation
+          key: ${{ steps.sc-data-cache.outputs.cache-primary-key }}
       - name: Pinned snapshot manifest is current
         # Fails if the lock moved without the manifest being re-fetched, which would
         # otherwise let the content checks verify against a stale file list.
