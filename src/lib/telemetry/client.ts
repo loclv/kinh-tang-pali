@@ -16,6 +16,8 @@
  *     close an expired session with its own id and time, and `isEnabled()` reads the consent state.
  *  5. Scheduling timers are unref'd where the runtime supports it, so a test or script can exit.
  *  6. A pure JS UTF-8 fallback when the runtime has no TextEncoder, so importing the module can never throw.
+ *  7. Opting out deletes the queue and install id first, each key on its own, and only then writes the opt-out marker,
+ *     so a full store that cannot take the marker still loses the identity (and the deletion frees room for it).
  */
 export interface Storage {
 	get(key:string): string|null;
@@ -164,8 +166,8 @@ export class Telemetry {
 			if(!value){
 				if(this.timer)clearTimeout(this.timer);this.timer=undefined;
 				this.queue=[];this.install="";this.session="";this.active=false;this.losses=0;
+				for(const name of ["queue","install"]){try{this.options.storage.remove(this.prefix+name);}catch{}}
 				this.options.storage.set(this.prefix+"disabled","1");
-				this.options.storage.remove(this.prefix+"queue");this.options.storage.remove(this.prefix+"install");
 			}else{
 				this.options.storage.remove(this.prefix+"disabled");
 				if(!this.install){this.install=this.crypt.randomUUID();this.options.storage.set(this.prefix+"install",this.install);}

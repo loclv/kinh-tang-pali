@@ -202,6 +202,21 @@ test('opting out clears the queue and identity and stops all sending', async () 
   assert.equal(net.sent.length, 1, 'a persisted opt-out beats a stale enabled flag');
 });
 
+test('opting out deletes the identity and queue even when the opt-out marker cannot be written (full store)', async () => {
+  const storage = new MemoryStorage();
+  const { client } = setup({ storage, enabled: true });
+  client.foreground();
+  assert.ok(storage.get(prefix + 'install') && storage.get(prefix + 'queue'));
+  const set = storage.set.bind(storage);
+  storage.set = (key, value) => { if (key === prefix + 'disabled') throw new Error('QuotaExceededError'); set(key, value); };
+  client.setEnabled(false);
+  assert.equal(client.isEnabled(), false);
+  assert.equal(storage.get(prefix + 'install'), null, 'the id is gone although the marker failed');
+  assert.equal(storage.get(prefix + 'queue'), null);
+  client.track('feature_used', { feature: 'search' });
+  await client.flush();
+});
+
 test('opting back in rotates identity', async () => {
   const { client } = setup({ enabled: true });
   const before = client.installationIdForPrivacy();

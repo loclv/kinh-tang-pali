@@ -9,13 +9,15 @@ const tracked = execFileSync('git', ['ls-files', '--cached', '--others', '--excl
   { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\n').filter(file => /\.(astro|ts|tsx|json|ya?ml|css|mjs|cjs)$/.test(file) && !file.includes('/offline-data/'));
 const shipped = tracked.filter(file => /^(src|apps\/mobile\/(app\.config\.ts|eas\.json|src)|\.github\/workflows)\//.test(file) || file === 'apps/mobile/App.tsx');
 
-test('every page loads the telemetry module, which is inert until the reader opts in', () => {
+test('every non-minimal page loads the telemetry module, which starts on its own in a configured build', () => {
   const layout = read('src/layouts/Base.astro');
   assert.match(layout, /import \{ siteTelemetry \} from '\.\.\/lib\/telemetry\/site';/);
   assert.match(layout, /siteTelemetry\(\);/);
+  // Minimal pages (the app download redirect) carry no privacy link, so they must not send anything.
+  assert.match(layout, /\{!minimal && <script>\s*\/\/[^\n]*\n\s*import \{ siteTelemetry \}/);
 });
 
-test('the opt-in switch exists only on the privacy page, and its text only when the build is configured', () => {
+test('the switch exists only on the privacy page, and its text only when the build is configured', () => {
   const users = tracked.filter(file => /\.(astro|ts|tsx)$/.test(file) && !file.startsWith('tests/') && !file.startsWith('src/lib/telemetry/')
     && read(file).includes('TelemetryConsent'));
   assert.deepEqual(users.sort(), ['src/pages/privacy.astro']);
@@ -27,7 +29,7 @@ test('the opt-in switch exists only on the privacy page, and its text only when 
   assert.match(privacy, /<TelemetryConsent lang="en" \/>/);
 });
 
-test('there is no consent banner: the layout and pages never render the switch outside the privacy page', () => {
+test('there is no consent prompt or banner: the layout and pages never render the switch outside the privacy page', () => {
   assert.ok(!read('src/layouts/Base.astro').includes('telemetry-consent'));
   assert.ok(!read('src/pages/index.astro').includes('telemetry'));
 });
@@ -72,5 +74,5 @@ test('the Expo app records no event with content: it reads no page, track or que
   const app = read('apps/mobile/App.tsx');
   const lines = app.split('\n').filter(line => line.includes('telemetry.'));
   assert.ok(lines.length >= 1);
-  for (const line of lines) assert.ok(/telemetry\.feature\('audio_play'\)/.test(line) || /telemetry=\{telemetry\}/.test(line), line);
+  for (const line of lines) assert.ok(/telemetry\.feature\('(audio_play|search)'\)/.test(line) || /telemetry=\{telemetry\}/.test(line), line);
 });

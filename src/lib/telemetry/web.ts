@@ -1,12 +1,13 @@
 /**
- * Browser adapter. Telemetry stays off until the reader opts in on the privacy page; the choice lives in this
- * browser's localStorage. Adapted from sdk/typescript/web.ts of the telemetry service, with sessions that survive
- * page navigation (see web-session.ts) because every page of this static site is a full page load.
+ * Browser adapter. Telemetry starts on the first page view of a configured build; the reader turns it off with the
+ * switch on the privacy page, and that choice lives in this browser's localStorage. Adapted from
+ * sdk/typescript/web.ts of the telemetry service, with sessions that survive page navigation (see web-session.ts)
+ * because every page of this static site is a full page load.
  */
 import { isCompanionUserAgent } from '../native/protocol';
 import type { Storage } from './client';
 import type { TelemetryConfig, TelemetryEnvironment } from './config';
-import { NO_TELEMETRY, consentStorageKey, startTelemetry, type Lifecycle, type TelemetryHandle } from './controller';
+import { NO_TELEMETRY, installStorageKey, optOutStorageKey, startTelemetry, type Lifecycle, type TelemetryHandle } from './controller';
 import { SESSION_KEY_SUFFIX, WebSession } from './web-session';
 
 /** Platforms are kept apart on purpose: the Expo app reports its own bundle id. */
@@ -25,7 +26,8 @@ export function privacySignal(nav: Pick<Navigator, 'doNotTrack'> & { globalPriva
   return nav.doNotTrack === '1' || nav.msDoNotTrack === '1' || nav.globalPrivacyControl === true;
 }
 
-function webLifecycle(session: WebSession): Lifecycle {
+/** `withdrawn` runs the stand-down check; it returns true when this page must not touch the session or send. */
+function webLifecycle(session: WebSession, withdrawn: () => boolean): Lifecycle {
   let tick: ReturnType<typeof setInterval> | undefined;
   let midnight: ReturnType<typeof setTimeout> | undefined;
   const visible = () => document.visibilityState === 'visible';
@@ -48,12 +50,14 @@ function webLifecycle(session: WebSession): Lifecycle {
     tick = setInterval(() => { if (active) { active = false; session.touch(); } }, TICK_MS);
     scheduleMidnight();
   };
+  // A page restored from the back/forward cache or woken from a long sleep missed every storage event, so it asks
+  // again before it does anything: an opt-out made elsewhere must win over this page's memory.
   const onVisibility = () => {
-    if (visible()) { session.touch(); startTimers(); }
+    if (visible()) { if (withdrawn()) return; session.touch(); startTimers(); }
     else { stopTimers(); session.hide(); }
   };
   const onPageHide = () => session.hide();
-  const onPageShow = () => { if (visible()) { session.touch(); startTimers(); } };
+  const onPageShow = () => { if (visible()) { if (withdrawn()) return; session.touch(); startTimers(); } };
   return {
     start() {
       document.addEventListener('visibilitychange', onVisibility);
@@ -89,22 +93,37 @@ export function startWebTelemetry({ config, environment }: WebTelemetryOptions):
   } catch { return NO_TELEMETRY; }
   const language = /^[a-z]{2,3}/i.exec(navigator.language || '')?.[0].toLowerCase();
   const width = window.innerWidth;
+  const optOutKey = optOutStorageKey(WEB_TELEMETRY_APP, environment);
+  const installKey = installStorageKey(WEB_TELEMETRY_APP, environment);
+  let current: TelemetryHandle | undefined;
+  /** Another tab opted out, or the reader cleared site data. Stops this page and returns true when so. */
+  const standDownIfWithdrawn = (): boolean => {
+    if (!current?.isEnabled()) return false;
+    let optedOut = true;
+    let installed = false;
+    try { optedOut = localStorage.getItem(optOutKey) === '1'; installed = localStorage.getItem(installKey) !== null; } catch { /* storage unreadable: stand down */ }
+    if (optedOut) { current.setEnabled(false); return true; }
+    if (installed) return false;
+    // Site data was cleared elsewhere: the identity this page holds was deleted. Stop without leaving an opt-out
+    // marker, because clearing data is not a choice to opt out, so the next page starts afresh with the default.
+    current.setEnabled(false);
+    try { localStorage.removeItem(optOutKey); } catch { /* nothing else to do */ }
+    return true;
+  };
   const handle = startTelemetry({
     config, storage, app: WEB_TELEMETRY_APP, environment, platform: 'web',
     metadata: { locale: language, screen: width < 640 ? 'compact' : width < 1024 ? 'medium' : 'large' },
     blocked: privacySignal(navigator as Navigator & { globalPrivacyControl?: boolean }),
     lifecycle: client => webLifecycle(new WebSession(
       client, storage, `telemetry:v1:${WEB_TELEMETRY_APP}:${environment}:${SESSION_KEY_SUFFIX}`,
-    )),
+    ), standDownIfWithdrawn),
   });
-  // Opting out in one tab must stop every other open tab of this browser: consent is shared, their memory is not.
+  current = handle;
+  // Opting out in one tab must stop every other open tab of this browser: the opt-out is shared, their memory is not.
   if (handle.available) {
-    const consentKey = consentStorageKey(WEB_TELEMETRY_APP, environment);
     window.addEventListener('storage', event => {
-      if (event.storageArea !== localStorage || (event.key !== null && event.key !== consentKey)) return;
-      let consent: string | null = null;
-      try { consent = localStorage.getItem(consentKey); } catch { /* treat as withdrawn */ }
-      if (consent !== '1' && handle.isEnabled()) handle.setEnabled(false);
+      if (event.storageArea !== localStorage || (event.key !== null && event.key !== optOutKey && event.key !== installKey)) return;
+      standDownIfWithdrawn();
     });
   }
   return handle;
