@@ -24,6 +24,8 @@ import { addDailyReminderResponseListener, cancelDailyReminderNotifications, get
 import { Button, clock, dateLabel, EmptyState, Icon, IconButton, InfoRow, pressFeedback, ProgressBar, Section, ui, type IconName } from './src/ui';
 import { colors } from './src/theme';
 import { LanguageProvider, useLanguage } from './src/LanguageProvider';
+import { TelemetrySettings } from './src/TelemetrySettings';
+import { useTelemetry } from './src/useTelemetry';
 import { formatNumber, localizeAudioVersionMetadata, translateError } from './src/localization';
 import { createMobileAppEnvironment, validateMobileAppSiteUrl } from './src/app-environment';
 import { runExclusiveOperation, runIfUnlocked } from './src/operation-lock';
@@ -98,6 +100,9 @@ function Companion({ store }: { store: ProgressStore }) {
   const sequence = useRef(0);
   const handledReminderResponses = useRef(new Set<string>());
   const playback = usePlayback(store);
+  const telemetry = useTelemetry(store);
+  // Only the fact that audio played or a search ran is counted, never which track or what was searched.
+  useEffect(() => { if (playback.status.playing) telemetry.feature('audio_play'); }, [playback.status.playing, telemetry]);
   const offlineDatabase = useOfflineTextDatabase();
   useEffect(() => {
     let active = true;
@@ -541,7 +546,8 @@ function Companion({ store }: { store: ProgressStore }) {
           onReading={saveReading} onNavigation={setCanGoBack}
           onError={message => setStorageError({ kind: 'reader', message })}
           onAudio={track => void playCurrentAudio(track)}
-          onShare={(url, title, detail) => void sharePage(url, title, detail)} />
+          onShare={(url, title, detail) => void sharePage(url, title, detail)}
+          onSearchUsed={() => telemetry.feature('search')} />
       </View>
       {tab === 'home' && <ScrollView style={ui.page} contentContainerStyle={ui.content}>
         <Text accessibilityRole="header" style={ui.title}>{t('home.title')}</Text>
@@ -723,6 +729,7 @@ function Companion({ store }: { store: ProgressStore }) {
             <InfoRow icon="phone-portrait-outline">{t('settings.progressLocal')}</InfoRow>
             <Button secondary icon="open-outline" accessibilityLabel={t('settings.sources')} onPress={() => { setSettingsVisible(false); void Linking.openURL(new URL('credits/', SITE_URL).href); }}>{t('settings.sources')}</Button>
           </Section>
+          <TelemetrySettings telemetry={telemetry} onOpenPrivacy={() => { setSettingsVisible(false); void Linking.openURL(new URL('privacy/', SITE_URL).href); }} />
           <Text style={ui.small}>{t('app.name')} · {identity.version}</Text>
         </ScrollView>
       </SafeAreaView>
