@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { detectAppLanguage, formatNumber, translate, translateError, type AppLanguage } from '../../apps/mobile/src/localization';
+import { detectAppLanguage, formatNumber, localizeAudioVersionMetadata, translate, translateError, type AppLanguage } from '../../apps/mobile/src/localization';
 import { dailyReadingForDate, localDateKey } from '../../apps/mobile/src/daily-reading';
 import type { OfflineCatalog } from '../../apps/mobile/src/offline-database-core';
 
@@ -24,9 +24,35 @@ test('English and Vietnamese UI messages both interpolate dynamic values', () =>
   assert.equal(formatNumber(6137, 'vi'), '6.137');
   assert.equal(translate('en', 'reading.segment', { segment: 0 }), 'Passage 0');
   for (const language of ['en', 'vi'] as const satisfies readonly AppLanguage[]) {
-    assert.ok(!translate(language, 'error.restoreSummary', { readings: 2, listenings: 3, bookmarks: 4 }).includes('{'));
+    assert.ok(!translate(language, 'error.restoreSummary', { readings: 2, listenings: 3, bookmarks: 4, notes: 5 }).includes('{'));
   }
   assert.equal(translate('en', 'daily.open'), "Read today's {uid}: {title}");
+});
+
+test('audio version labels and descriptions are localized while unknown values remain unchanged', () => {
+  const labels = [
+    ['Kinh văn Việt 2026', 'Vietnamese 2026', 'Kinh văn Việt 2026'],
+    ['English translation', 'English translation', 'Bản dịch tiếng Anh'],
+    ['Diễn giải dành cho trẻ em', 'Explanation for children', 'Diễn giải dành cho trẻ em'],
+    ['Diễn giải dành cho người trưởng thành', 'Explanation for adults', 'Diễn giải dành cho người trưởng thành'],
+    ['Diễn giải dành cho người lớn tuổi', 'Explanation for older adults', 'Diễn giải dành cho người lớn tuổi'],
+  ] as const;
+  for (const [sourceLabel, englishLabel, vietnameseLabel] of labels) {
+    assert.equal(localizeAudioVersionMetadata('en', { label: sourceLabel, description: '' }).label, englishLabel);
+    assert.equal(localizeAudioVersionMetadata('vi', { label: englishLabel, description: '' }).label, vietnameseLabel);
+  }
+  const descriptions = [
+    ['Dùng lại audio chuẩn hiện có; bắt đầu từ mốc kinh văn.', 'Reuses the standard Vietnamese audio and starts at the sutta text.', 'Dùng lại audio chuẩn hiện có; bắt đầu từ mốc kinh văn.'],
+    ['Bản audio chuẩn hiện có.', 'The standard Vietnamese audio available for this sutta.', 'Bản audio chuẩn hiện có.'],
+    ['Standard audio of the resolved English translation.', 'Standard audio of the resolved English translation.', 'Bản audio chuẩn của bản dịch tiếng Anh hiện có.'],
+    ['Chỉ đọc phần diễn giải này; không đọc lặp lại kinh văn.', 'Reads only the explanation; it does not repeat the sutta text.', 'Chỉ đọc phần diễn giải này; không đọc lặp lại kinh văn.'],
+  ] as const;
+  for (const [sourceDescription, englishDescription, vietnameseDescription] of descriptions) {
+    assert.equal(localizeAudioVersionMetadata('en', { label: '', description: sourceDescription }).description, englishDescription);
+    assert.equal(localizeAudioVersionMetadata('vi', { label: '', description: englishDescription }).description, vietnameseDescription);
+  }
+  assert.deepEqual(localizeAudioVersionMetadata('en', { label: 'New version', description: 'New description' }),
+    { label: 'New version', description: 'New description' });
 });
 
 test('known stored and playback errors follow the selected UI language', () => {
@@ -44,6 +70,9 @@ test('known stored and playback errors follow the selected UI language', () => {
     'Danh sách audio của bộ này chưa có trong ứng dụng.');
   assert.equal(translateError('vi', 'This database needs a newer version of the app'),
     'Dữ liệu này cần phiên bản ứng dụng mới hơn. Hãy cập nhật rồi thử lại.');
+  assert.equal(translateError('en', 'Unmapped native error'), 'Unmapped native error');
+  assert.equal(translateError('en', 'Danh sách audio DN chưa có trong ứng dụng.'),
+    'This collection’s audio list is not included in the app.');
 });
 
 test('daily reading is deterministic by local date and only selects short published offline project texts', () => {

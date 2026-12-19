@@ -38,7 +38,9 @@ test('offline search normalizes Vietnamese and Pāli diacritics', () => {
 test('offline search requires every query term and preserves catalog identity', () => {
   assert.deepEqual(searchOfflineCatalog('samma ditthi', catalog, index).map(item => item.uid), ['mn1']);
   assert.deepEqual(searchOfflineCatalog('samma brahma', catalog, index), []);
+  assert.deepEqual(searchOfflineCatalog('samma unknown', catalog, index), []);
   assert.equal(searchOfflineCatalog('brahmā', catalog, index)[0]?.collection, 'dn');
+  assert.equal(searchOfflineCatalog('samma', catalog, index, 0).length, 1);
   assert.deepEqual(searchOfflineCatalog('', catalog, index), []);
 });
 
@@ -71,13 +73,26 @@ test('English app language selects English titles and content while Vietnamese k
   assert.equal(documentTitle(document, 'vi'), 'Kinh Pháp Môn Căn Bản');
   assert.equal(documentTitle({
     ...document,
+    segments: [{ id: 'mn1:0.2', pali: 'Majjhima section', absence: { en: 'not-published-upstream', vi: 'not-started', viCurrent: 'not-published-upstream' } }],
+  }, 'en'), 'Majjhima section');
+  assert.equal(documentTitle({
+    ...document,
     segments: [
       { id: 'an4.55:0.2', en: '6. Overflowing Merit', pali: 'Puññābhisandavagga', absence: { en: 'none', vi: 'not-started', viCurrent: 'not-published-upstream' } },
       { id: 'an4.55:0.3', pali: 'Nakulapitāsutta', absence: { en: 'not-published-upstream', vi: 'none', viCurrent: 'not-published-upstream' } },
     ],
   }, 'en'), 'Nakulapitāsutta');
   assert.equal(documentTitle({ ...document, segments: [document.segments[0]] }, 'en'), 'Middle Discourses 1');
+  assert.equal(documentTitle({
+    ...document,
+    segments: [{ id: 'mn1:0.3', pali: 'Mūlapariyāyasutta', absence: { en: 'not-published-upstream', vi: 'none', viCurrent: 'not-published-upstream' } }],
+  }, 'en'), 'Mūlapariyāyasutta');
   assert.equal(documentTitle({ ...document, segments: [] }, 'en'), 'Mūlapariyāyasutta');
+  assert.equal(documentTitle({
+    ...document,
+    paliTitle: '',
+    segments: [{ id: 'mn1:0.3', absence: { en: 'not-published-upstream', vi: 'none', viCurrent: 'not-published-upstream' } }],
+  }, 'en'), 'MN1');
 
   assert.equal(readerLayerForLanguage('en'), 'english');
   assert.equal(readerLayerForLanguage('vi'), 'vi');
@@ -100,6 +115,15 @@ test('English reader source details use English labels without rewriting stored 
   assert.equal(layerNoteForLanguage(layer, 'vi'), 'Gồm chỗ Sujato để trống.');
   assert.equal(layerCreditForLanguage({ id: 'vi', credit: 'Bản dịch của dự án Kinh Tạng Pāli Việt — CC0 1.0, không phải bản của SuttaCentral' }, 'en'),
     'Kinh Tạng Pāli Việt project translation — CC0 1.0, not a SuttaCentral version');
+  assert.equal(layerCreditForLanguage({ id: 'pali', credit: 'Pāli là nguồn chuẩn duy nhất — phạm vi công cộng' }, 'en'),
+    'Pāli is the sole authority — public domain');
+  assert.equal(layerCreditForLanguage({ id: 'viCurrent', credit: 'Bản tham khảo — lấy từ SuttaCentral' }, 'en'),
+    'Bản tham khảo — from SuttaCentral');
+  assert.equal(layerCreditForLanguage({ id: 'english', credit: undefined }, 'en'), undefined);
+  assert.equal(layerNoteForLanguage({ id: 'pali', note: 'Gốc Pāli.', sourceLayers: ['pali'] }, 'en'), 'Gốc Pāli.');
+  assert.equal(layerNoteForLanguage({ id: 'vi', note: 'Ghi chú dự án.', sourceLayers: ['vietnamese-project'] }, 'en'),
+    'The project Vietnamese translation. Its editorial status appears above.');
+  assert.equal(layerNoteForLanguage({ id: 'english', note: undefined, sourceLayers: ['english-sujato'] }, 'en'), undefined);
 });
 
 test('offline JSON omits a third-party text whose redistribution license is unasserted', () => {
@@ -120,4 +144,17 @@ test('offline JSON omits a third-party text whose redistribution license is unas
   assert.equal(prepared.document.segments[0].absence.viCurrent, 'none');
   assert.equal(prepared.document.layers.find(layer => layer.id === 'viCurrent')?.withText, 0);
   assert.equal(prepared.document.offlineExcludedLayers?.viCurrent, 'rights-not-asserted');
+
+  const currentLayer = document.layers.find(layer => layer.id === 'viCurrent')!;
+  const withoutCurrent = { ...document, layers: document.layers.filter(layer => layer.id !== 'viCurrent') };
+  const emptyCurrent = { ...document, layers: document.layers.map(layer => layer.id === 'viCurrent' ? { ...layer, withText: 0 } : layer) };
+  const assertedCurrent = { ...document, layers: document.layers.map(layer => layer.id === 'viCurrent'
+    ? { ...layer, license: { ...currentLayer.license!, group: 'public-domain' as const } } : layer) };
+  const cc0Current = { ...document, layers: document.layers.map(layer => layer.id === 'viCurrent'
+    ? { ...layer, license: { ...currentLayer.license!, spdx: 'CC0-1.0' } } : layer) };
+  for (const unchanged of [withoutCurrent, emptyCurrent, assertedCurrent, cc0Current]) {
+    const result = prepareOfflineDocument(unchanged);
+    assert.equal(result.document, unchanged);
+    assert.equal(result.excludedViCurrentSegments, 0);
+  }
 });

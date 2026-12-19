@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, BackHandler, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, BackHandler, Image, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { File, Paths } from 'expo-file-system';
@@ -9,47 +9,49 @@ import {
   isTrustedPageUrl, normalizePageUrl, trackKey, WEBSITE_URL,
   type NativeTrack, type PageInfo, type ReadingPosition,
 } from '../../src/lib/native/protocol';
-import { openProgressStore, type Bookmark, type ProgressStore, type SavedListening, type SavedReading } from './src/storage';
-import { resolveReadingAppLink } from './src/app-links';
+import { openProgressStore, type Bookmark, type ProgressStore, type SavedListening, type SavedReading, type SuttaNote } from './src/storage';
+import { resolveReadingAppLink, sharePublicPage } from './src/app-links';
 import { usePlayback } from './src/usePlayback';
 import { audioCollectionFor, cachedAudioPlaylist, currentAudioPlaylist, currentAudioTrack } from './src/current-audio';
 import { NativeReaderScreen, type NativeReaderHandle } from './src/NativeReaderScreen';
 import { useOfflineTextDatabase } from './src/offline-text-database';
 import { catalogTitle, type OfflineCatalog, type OfflineCatalogItem } from './src/offline-database-core';
-import { dailyReadingForDate, localDateKey } from './src/daily-reading';
+import { dailyReadingForDate, latestReminderTarget, localDateKey } from './src/daily-reading';
 import { ListeningSaveNotice, MiniPlayer, PlayerSheet } from './src/PlayerSheet';
 import { NavigationRequests } from './src/navigation-requests';
-import { Button, clock, dateLabel, EmptyState, Icon, IconButton, InfoRow, ProgressBar, Section, ui, type IconName } from './src/ui';
+import { DAILY_REMINDER_PRESETS, formatDailyReminderTime, type DailyReminderTime } from './src/daily-reminder';
+import { addDailyReminderResponseListener, cancelDailyReminderNotifications, getLastDailyReminderResponse, scheduleDailyReminderNotification } from './src/daily-reminder-notifications';
+import { Button, clock, dateLabel, EmptyState, Icon, IconButton, InfoRow, pressFeedback, ProgressBar, Section, ui, type IconName } from './src/ui';
 import { colors } from './src/theme';
 import { LanguageProvider, useLanguage } from './src/LanguageProvider';
 import { TelemetrySettings } from './src/TelemetrySettings';
 import { useTelemetry } from './src/useTelemetry';
-import { formatNumber, translateError } from './src/localization';
+import { formatNumber, localizeAudioVersionMetadata, translateError } from './src/localization';
+import { createMobileAppEnvironment, validateMobileAppSiteUrl } from './src/app-environment';
+import { runExclusiveOperation, runIfUnlocked } from './src/operation-lock';
 import identity from './app-identity.json';
 
-const configuredSite = process.env.EXPO_PUBLIC_SITE_URL ?? WEBSITE_URL;
-const SITE_URL = configuredSite.endsWith('/') ? configuredSite : `${configuredSite}/`;
-const APP_SCHEME = process.env.EXPO_PUBLIC_APP_VARIANT === 'preview' ? 'kinhtangpali-preview' : 'kinhtangpali';
+const { siteUrl: SITE_URL, scheme: APP_SCHEME } = createMobileAppEnvironment(
+  process.env.EXPO_PUBLIC_SITE_URL, process.env.EXPO_PUBLIC_APP_VARIANT,
+);
 type Tab = 'home' | 'reader' | 'saved';
-type Records = { readings: SavedReading[]; listenings: SavedListening[]; bookmarks: Bookmark[] };
-type StorageIssue = { kind: 'history' | 'reading' | 'reader' | 'bookmark' | 'preference'; message: string; pageUrl?: string };
-const emptyRecords: Records = { readings: [], listenings: [], bookmarks: [] };
+type Records = { readings: SavedReading[]; listenings: SavedListening[]; bookmarks: Bookmark[]; notes: SuttaNote[] };
+type StorageIssue = { kind: 'history' | 'reading' | 'reader' | 'bookmark' | 'note' | 'preference'; message: string; pageUrl?: string };
+const emptyRecords: Records = { readings: [], listenings: [], bookmarks: [], notes: [] };
 const cleanTitle = (title: string) => title.replace(/\s*·\s*(?:Kinh Tạng Pāli Việt|Nghe Kinh Phật - Kinh Nikaya)\s*$/, '');
 
 export default function App() {
   const [attempt, setAttempt] = useState(0);
-  const opened = useMemo(() => {
+  const opened = useMemo((): { store: ProgressStore; error: null } | { store: null; error: string } => {
     try {
-      const url = new URL(SITE_URL);
-      if (!['https:', 'http:'].includes(url.protocol) || (!__DEV__ && url.protocol !== 'https:')
-        || url.username || url.password || url.hash || url.search) throw new Error('Địa chỉ thư viện không hợp lệ.');
+      validateMobileAppSiteUrl(SITE_URL, __DEV__);
       return { store: openProgressStore(), error: null };
     } catch (error) {
       return { store: null, error: error instanceof Error ? error.message : 'Không mở được dữ liệu đã lưu.' };
     }
   }, [attempt]);
   return <LanguageProvider store={opened.store}><SafeAreaProvider><StatusBar style="dark" />
-    {opened.store ? <Companion store={opened.store} /> : <StartupError message={opened.error ?? ''} onRetry={() => setAttempt(value => value + 1)} />}
+    {opened.store ? <Companion store={opened.store} /> : <StartupError message={opened.error} onRetry={() => setAttempt(value => value + 1)} />}
   </SafeAreaProvider></LanguageProvider>;
 }
 
@@ -68,15 +70,25 @@ function Companion({ store }: { store: ProgressStore }) {
   const { language, t, changeLanguage } = useLanguage();
   const [tab, setTab] = useState<Tab>('home');
   const [history, setHistory] = useState(false);
+  const [notesView, setNotesView] = useState(false);
   const [records, setRecords] = useState<Records>(emptyRecords);
+  const [dailyReminder, setDailyReminder] = useState<DailyReminderTime | null>(null);
+  const [reminderChoicesVisible, setReminderChoicesVisible] = useState(false);
+  const [reminderBusy, setReminderBusy] = useState(false);
+  const [reminderPermissionOff, setReminderPermissionOff] = useState(false);
+  const [pendingDailyReminderOpen, setPendingDailyReminderOpen] = useState(false);
   const [dailyReading, setDailyReading] = useState<OfflineCatalogItem | null>(null);
   const [offlineCatalog, setOfflineCatalog] = useState<OfflineCatalog | null>(null);
   const [storageError, setStorageError] = useState<StorageIssue | null>(null);
   const [page, setPage] = useState<PageInfo>(() => ({ url: SITE_URL, title: t('library.title'), uid: null }));
+  const currentPageUrl = useRef(SITE_URL);
   const [incomingLink, setIncomingLink] = useState<string | null>(null);
   const [canGoBack, setCanGoBack] = useState(false);
   const [playerVisible, setPlayerVisible] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
+  const [noteVisible, setNoteVisible] = useState(false);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [noteError, setNoteError] = useState<string | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
   const [resolvingAudio, setResolvingAudio] = useState(false);
   const [audioQueueNotice, setAudioQueueNotice] = useState<string | null>(null);
@@ -86,6 +98,7 @@ function Companion({ store }: { store: ProgressStore }) {
   const navigation = useRef(new NavigationRequests()).current;
   const backupOperation = useRef(false);
   const sequence = useRef(0);
+  const handledReminderResponses = useRef(new Set<string>());
   const playback = usePlayback(store);
   const telemetry = useTelemetry(store);
   // Only the fact that audio played is counted, never which track.
@@ -127,22 +140,54 @@ function Companion({ store }: { store: ProgressStore }) {
   const localizedTrack = useCallback((track: NativeTrack): NativeTrack => ({
     ...track,
     title: displayTitle(track.uid, track.title),
-  }), [displayTitle]);
+    version: { ...track.version, ...localizeAudioVersionMetadata(language, track.version) },
+  }), [displayTitle, language]);
   const refresh = useCallback((retry = false) => {
     try {
-      setRecords({
-        readings: store.listReadings().filter(item => isTrustedPageUrl(item.pageUrl, SITE_URL)),
-        listenings: store.listListenings().filter(item => isTrustedPageUrl(item.track.pageUrl, SITE_URL)),
-        bookmarks: store.getBookmarks().filter(item => isTrustedPageUrl(item.pageUrl, SITE_URL)),
-      });
-      setStorageError(previous => retry || previous?.kind === 'history' ? null : previous);
-      return true;
+      const readings = store.listReadings().filter(item => isTrustedPageUrl(item.pageUrl, SITE_URL));
+      const listenings = store.listListenings().filter(item => isTrustedPageUrl(item.track.pageUrl, SITE_URL));
+      const bookmarks = store.getBookmarks().filter(item => isTrustedPageUrl(item.pageUrl, SITE_URL));
+      let notes: SuttaNote[] = [];
+      let noteIssue: StorageIssue | null = null;
+      try { notes = store.listNotes().filter(item => isTrustedPageUrl(item.pageUrl, SITE_URL)); }
+      catch { noteIssue = { kind: 'note', message: t('saved.notesLoadFailed') }; }
+      setRecords({ readings, listenings, bookmarks, notes });
+      setStorageError(previous => noteIssue ?? (retry || previous?.kind === 'history' || previous?.kind === 'note' ? null : previous));
+      return noteIssue === null;
     } catch (error) {
       setStorageError({ kind: 'history', message: translateError(language, error instanceof Error ? error.message : t('error.progressRead')) });
       return false;
     }
   }, [language, store, t]);
   useEffect(() => { refresh(); }, [refresh, tab, playback.track, playback.status.playing, playback.persistence.pendingCount]);
+
+  useEffect(() => {
+    try { setDailyReminder(store.getDailyReminder()); }
+    catch { setStorageError({ kind: 'preference', message: t('settings.reminderLoadFailed') }); }
+  }, [store, t]);
+
+  useEffect(() => {
+    if (!dailyReminder) { setReminderPermissionOff(false); return; }
+    let active = true;
+    const sync = async () => {
+      try {
+        const result = await scheduleDailyReminderNotification(dailyReminder, language, false);
+        if (active) {
+          setReminderPermissionOff(result.status === 'permission-denied');
+          if (result.status === 'scheduled') setStorageError(issue => issue?.kind === 'preference' ? null : issue);
+        }
+      } catch {
+        if (active) {
+          setReminderPermissionOff(false);
+          setStorageError({ kind: 'preference', message: t('settings.reminderScheduleFailed') });
+        }
+      }
+    };
+    void sync();
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') void sync(); });
+    return () => { active = false; subscription.remove(); };
+  }, [dailyReminder, language]);
+
   const cancelPendingAudio = useCallback(() => {
     ++audioRequest.current;
     audioAbort.current?.abort(); audioAbort.current = null;
@@ -176,6 +221,45 @@ function Companion({ store }: { store: ProgressStore }) {
     setIncomingLink(null);
     if (pageUrl) openPage(pageUrl);
   }, [incomingLink, openPage]);
+
+  useEffect(() => {
+    let active = true;
+    const handleReminder = (response: { identifier: string; date: number }) => {
+      const key = `${response.identifier}:${response.date}`;
+      if (handledReminderResponses.current.has(key)) return;
+      handledReminderResponses.current.add(key);
+      setPendingDailyReminderOpen(true);
+    };
+    void getLastDailyReminderResponse().then(response => {
+      if (active && response) handleReminder(response);
+    }).catch(() => {});
+    const subscription = addDailyReminderResponseListener(handleReminder);
+    return () => { active = false; subscription.remove(); };
+  }, []);
+
+  useEffect(() => {
+    if (!pendingDailyReminderOpen) return;
+    let readings: SavedReading[] = [];
+    let listenings: SavedListening[] = [];
+    try { readings = store.listReadings(); } catch { /* The offline daily sutta remains available. */ }
+    try { listenings = store.listListenings(); } catch { /* The offline daily sutta remains available. */ }
+    const fallbackPageUrl = dailyReading
+      ? new URL(`sutta/${dailyReading.collection}/${dailyReading.uid}/`, SITE_URL).href
+      : null;
+    const target = latestReminderTarget(readings, listenings, SITE_URL, fallbackPageUrl);
+    if (target) {
+      setPendingDailyReminderOpen(false);
+      setSettingsVisible(false);
+      setReminderChoicesVisible(false);
+      setPlayerVisible(false);
+      cancelPendingAudio();
+      openPage(target.pageUrl, target.position);
+    } else if (offlineCatalog) {
+      setPendingDailyReminderOpen(false);
+      Alert.alert(t('reminder.openFailedTitle'), t('reminder.openFailedBody'));
+    }
+  }, [pendingDailyReminderOpen, dailyReading, offlineCatalog, openPage, store, t]);
+
   const selectTab = (next: Tab) => {
     navigation.invalidate();
     void reader.current?.capture(); playback.flush();
@@ -197,9 +281,12 @@ function Companion({ store }: { store: ProgressStore }) {
     return () => subscription.remove();
   }, [tab, back, navigation]);
   const onPage = useCallback((incoming: PageInfo) => {
-    setPage(previous => ({ ...incoming, title: cleanTitle(incoming.title || t('library.title')),
-      uid: incoming.uid ?? (normalizePageUrl(previous.url) === normalizePageUrl(incoming.url) ? previous.uid : null) }));
-    setStorageError(previous => previous?.kind === 'reader' ? null : previous);
+    const nextUrl = normalizePageUrl(incoming.url);
+    const pageChanged = currentPageUrl.current !== nextUrl;
+    currentPageUrl.current = nextUrl;
+    setPage(previous => ({ ...incoming, title: cleanTitle(incoming.title),
+      uid: incoming.uid ?? (normalizePageUrl(previous.url) === nextUrl ? previous.uid : null) }));
+    if (pageChanged) setStorageError(previous => previous?.kind === 'reader' ? null : previous);
   }, [t]);
   const saveReading = useCallback((position: ReadingPosition) => {
     try {
@@ -222,8 +309,51 @@ function Companion({ store }: { store: ProgressStore }) {
     }
     catch (error) { setStorageError({ kind: 'bookmark', message: translateError(language, error instanceof Error ? error.message : t('error.bookmarkSave')) }); }
   };
-  const playCurrentAudio = async (savedTrack: NativeTrack) => {
-    if (backupOperation.current) return;
+  const openNoteEditor = () => {
+    // The edit/add control is rendered only for canonical reader pages.
+    try {
+      setNoteDraft(store.getNote(page.url)?.body ?? '');
+      setNoteError(null);
+      setNoteVisible(true);
+    } catch {
+      setNoteDraft('');
+      setNoteError(t('notes.loadFailed'));
+      setNoteVisible(true);
+    }
+  };
+  const saveNote = () => {
+    try {
+      store.saveNote({ pageUrl: page.url, title: displayTitle(page.uid, page.title), uid: page.uid!, body: noteDraft });
+      refresh();
+      setNoteVisible(false);
+      setNoteError(null);
+    } catch {
+      setNoteError(t('notes.saveFailed'));
+    }
+  };
+  const confirmDeleteNote = () => {
+    Alert.alert(t('notes.deleteTitle'), t('notes.deleteBody'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('notes.delete'), style: 'destructive', onPress: () => {
+        try { store.deleteNote(page.url); refresh(); setNoteVisible(false); setNoteError(null); }
+        catch { setNoteError(t('notes.deleteFailed')); }
+      } },
+    ]);
+  };
+  const sharePage = async (url: string, title: string, detail?: string) => {
+    await sharePublicPage(url, title, detail, SITE_URL, payload => Share.share(payload), () => {
+      Alert.alert(t('error.shareSutta'), t('error.shareSuttaUnavailable'));
+    });
+  };
+  const shareSutta = () => {
+    if (page.uid) void sharePage(page.url, displayTitle(page.uid, page.title));
+  };
+  const shareApp = async () => {
+    const title = t('app.name');
+    try { await Share.share({ title, message: `${t('share.appMessage')}\n${new URL('app/', SITE_URL).href}` }); }
+    catch { Alert.alert(t('error.shareSutta'), t('error.shareSuttaUnavailable')); }
+  };
+  const playCurrentAudio = (savedTrack: NativeTrack) => runIfUnlocked(backupOperation, async () => {
     cancelPendingAudio();
     const request = ++audioRequest.current;
     const controller = new AbortController(); audioAbort.current = controller;
@@ -244,7 +374,8 @@ function Companion({ store }: { store: ProgressStore }) {
           ? t('error.audioQueueFallback')
           : t('error.audioQueueUnavailable');
       }
-      if (backupOperation.current || request !== audioRequest.current || controller.signal.aborted) return;
+      // Explicit cancellation advances the request generation before aborting its signal.
+      if (request !== audioRequest.current) return;
       playback.playTrack(
         localizedTrack(resolved.track), undefined,
         resolved.next.map(localizedTrack), resolved.previous.map(localizedTrack),
@@ -260,7 +391,7 @@ function Companion({ store }: { store: ProgressStore }) {
     } finally {
       if (request === audioRequest.current) { audioAbort.current = null; setResolvingAudio(false); }
     }
-  };
+  });
   const resumeAudio = (saved: SavedListening) => { void playCurrentAudio(saved.track); };
   // A late network response must not undo an explicit action on the current
   // player. Keep native controller/lifecycle saves independent of these controls.
@@ -270,7 +401,6 @@ function Companion({ store }: { store: ProgressStore }) {
     toggle: () => { cancelPendingAudio(); playback.toggle(); },
     retry: () => { cancelPendingAudio(); playback.retry(); },
     retrySaves: () => { cancelPendingAudio(); const saved = playback.retrySaves(); refresh(); return saved; },
-    pause: () => { cancelPendingAudio(); playback.pause(); },
     stop: () => { cancelPendingAudio(); setAudioQueueNotice(null); const saved = playback.stop(); refresh(); return saved; },
     stopAfterCurrent: () => { cancelPendingAudio(); playback.stopAfterCurrent(); },
     seek: (seconds: number) => { cancelPendingAudio(); playback.seek(seconds); },
@@ -279,16 +409,13 @@ function Companion({ store }: { store: ProgressStore }) {
     previousTrack: () => { cancelPendingAudio(); return playback.previousTrack(); },
     setRate: (rate: number) => { cancelPendingAudio(); playback.setRate(rate); },
     setAutoNext: (enabled: boolean) => playback.setAutoNext(enabled),
-    flush: () => { cancelPendingAudio(); return playback.flush(); },
   };
-  const exportProgress = async () => {
-    if (backupOperation.current) return;
-    backupOperation.current = true;
+  const exportProgress = async () => runExclusiveOperation(backupOperation, setBackupBusy, async () => {
     cancelPendingAudio();
-    setBackupBusy(true);
     try {
       if (!playback.flush()) throw new Error(t('error.unsavedListeningExport'));
-      await reader.current?.capture();
+      const readingSaved = await reader.current?.capture();
+      if (readingSaved === false) throw new Error(t('error.progressSave'));
       if (!await Sharing.isAvailableAsync()) throw new Error(t('error.sharingUnavailable'));
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
       const file = new File(Paths.cache, `kinh-tang-pali-progress-${timestamp}-${++sequence.current}.json`);
@@ -297,18 +424,12 @@ function Companion({ store }: { store: ProgressStore }) {
       await file.write(JSON.stringify(store.exportSnapshot(), null, 2));
       await Sharing.shareAsync(file.uri, { mimeType: 'application/json', UTI: 'public.json', dialogTitle: t('backup.shareTitle') });
     } catch (error) { Alert.alert(t('error.createBackup'), error instanceof Error ? translateError(language, error.message) : t('common.retry')); }
-    finally {
-      // A share chooser returning does not prove the receiving app has read the
-      // content URI. Leave this unique export in private cache for OS cleanup.
-      backupOperation.current = false; setBackupBusy(false);
-    }
-  };
-  const importProgress = async () => {
-    if (backupOperation.current) return;
-    backupOperation.current = true;
+    // A share chooser returning does not prove the receiving app has read the
+    // content URI. Leave this unique export in private cache for OS cleanup.
+  });
+  const importProgress = async () => runExclusiveOperation(backupOperation, setBackupBusy, async () => {
     navigation.invalidate();
     cancelPendingAudio();
-    setBackupBusy(true);
     try {
       const picked = await DocumentPicker.getDocumentAsync({ type: ['application/json', 'text/plain'], copyToCacheDirectory: true, multiple: false });
       if (picked.canceled) return;
@@ -316,7 +437,8 @@ function Companion({ store }: { store: ProgressStore }) {
       if (file.size > 20 * 1024 * 1024) throw new Error(t('error.backupTooLarge'));
       const snapshot: unknown = JSON.parse(await file.text());
       if (!playback.stop()) throw new Error(t('error.stopAudioBeforeImport'));
-      await reader.current?.capture();
+      const readingSaved = await reader.current?.capture();
+      if (readingSaved === false) throw new Error(t('error.progressSave'));
       // Invalidate immediately, not merely on React's next render, so queued
       // callbacks cannot write old positions over the imported records.
       reader.current?.suspend();
@@ -327,21 +449,81 @@ function Companion({ store }: { store: ProgressStore }) {
       refresh(true);
       Alert.alert(t('error.restoreBackup'), t('error.restoreSummary', imported));
     } catch (error) { Alert.alert(t('error.importBackup'), error instanceof Error ? translateError(language, error.message) : t('error.invalidBackup')); }
-    finally { backupOperation.current = false; setBackupBusy(false); }
-  };
+  });
   // Show the most recent recording for each variant, while backups retain all
   // source-specific positions for recoverability after editorial updates.
   const listenings = records.listenings.filter((item, index, all) => all.findIndex(other => other.track.uid === item.track.uid && other.track.version.id === item.track.version.id) === index);
+  const currentNote = page.uid ? records.notes.find(item => normalizePageUrl(item.pageUrl) === normalizePageUrl(page.url)) ?? null : null;
+  const enableDailyReminder = async (time: DailyReminderTime) => {
+    const previous = dailyReminder;
+    setReminderBusy(true);
+    try {
+      const result = await scheduleDailyReminderNotification(time, language, true);
+      if (result.status === 'permission-denied') {
+        setReminderPermissionOff(true);
+        setReminderChoicesVisible(false);
+        return;
+      }
+      try { store.setDailyReminder(time); }
+      catch (error) {
+        await cancelDailyReminderNotifications();
+        if (previous) {
+          store.setDailyReminder(previous);
+          await scheduleDailyReminderNotification(previous, language, false);
+        }
+        throw error;
+      }
+      setDailyReminder(time);
+      setReminderPermissionOff(false);
+      setReminderChoicesVisible(false);
+      setStorageError(issue => issue?.kind === 'preference' ? null : issue);
+    } catch {
+      setStorageError({ kind: 'preference', message: t('settings.reminderScheduleFailed') });
+    } finally { setReminderBusy(false); }
+  };
+  const disableDailyReminder = async () => {
+    const previous = dailyReminder;
+    setReminderBusy(true);
+    try {
+      await cancelDailyReminderNotifications();
+      store.setDailyReminder(null);
+      setDailyReminder(null);
+      setReminderPermissionOff(false);
+      setStorageError(issue => issue?.kind === 'preference' ? null : issue);
+    } catch {
+      if (previous) {
+        try { await scheduleDailyReminderNotification(previous, language, false); }
+        catch { /* Keep the stored preference and show the schedule error. */ }
+      }
+      setStorageError({ kind: 'preference', message: t('settings.reminderScheduleFailed') });
+    } finally { setReminderBusy(false); }
+  };
+
+  const closeNoteEditor = () => {
+    if (!noteDraft.trim() || noteDraft === (currentNote?.body ?? '')) {
+      setNoteVisible(false);
+      return;
+    }
+    Alert.alert(t('notes.discardTitle'), t('notes.discardBody'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('notes.discard'), style: 'destructive', onPress: () => setNoteVisible(false) },
+    ]);
+  };
   return <SafeAreaView style={ui.page} edges={['top', 'left', 'right', 'bottom']}>
     <View style={styles.header}>
       {tab === 'reader' ? <>
         <IconButton icon="arrow-back-outline" label={t('nav.back')} onPress={back} />
-        <Text accessibilityRole="header" numberOfLines={1} style={styles.headerTitle}>{page.title}</Text>
+        <Text accessibilityRole="header" numberOfLines={1} style={styles.headerTitle}>
+          {page.uid ? page.title : t('library.title')}
+        </Text>
+        {page.uid && <IconButton icon={currentNote ? 'create' : 'create-outline'} label={currentNote ? t('notes.edit') : t('notes.add')} selected={Boolean(currentNote)} onPress={openNoteEditor} />}
         {page.uid && <IconButton icon={bookmarked ? 'bookmark' : 'bookmark-outline'} label={bookmarked ? t('nav.removeBookmark') : t('nav.bookmark')} selected={bookmarked} onPress={bookmark} />}
+        {page.uid && <IconButton icon="share-outline" label={t('nav.shareSutta')} onPress={() => void shareSutta()} />}
         {page.uid && <IconButton icon="open-outline" label={t('nav.openBrowser')} onPress={() => void Linking.openURL(page.url)} />}
       </> : <>
         <Image source={require('./assets/icon.png')} style={styles.brand} accessibilityIgnoresInvertColors />
         <Text style={styles.headerTitle}>{t('app.name')}</Text>
+        <IconButton icon="share-outline" label={t('nav.shareApp')} onPress={() => void shareApp()} />
         <IconButton icon="settings-outline" label={t('nav.settings')} onPress={() => { navigation.invalidate(); cancelPendingAudio(); playback.flush(); refresh(); setSettingsVisible(true); }} />
       </>}
     </View>
@@ -362,10 +544,9 @@ function Companion({ store }: { store: ProgressStore }) {
         <NativeReaderScreen ref={reader} active={tab === 'reader' && !playerVisible && !settingsVisible && !backupBusy}
           database={offlineDatabase} siteUrl={SITE_URL} getReading={url => store.getReading(url)} onPage={onPage}
           onReading={saveReading} onNavigation={setCanGoBack}
-          onError={message => setStorageError({ kind: 'reader', message })} onAudio={track => {
-            if (backupOperation.current) return;
-            void playCurrentAudio(track);
-          }} />
+          onError={message => setStorageError({ kind: 'reader', message })}
+          onAudio={track => void playCurrentAudio(track)}
+          onShare={(url, title, detail) => void sharePage(url, title, detail)} />
       </View>
       {tab === 'home' && <ScrollView style={ui.page} contentContainerStyle={ui.content}>
         <Text accessibilityRole="header" style={ui.title}>{t('home.title')}</Text>
@@ -374,29 +555,41 @@ function Companion({ store }: { store: ProgressStore }) {
           <InfoRow icon="headset-outline">{t('home.audioNeedsInternet')}</InfoRow>
         </View>
         <Button icon="book-outline" accessibilityLabel={t('nav.openLibrary')} onPress={() => selectTab('reader')}>{t('home.chooseSutta')}</Button>
-        {dailyReading && <Pressable accessibilityRole="button"
-          accessibilityLabel={t('daily.open', { uid: dailyReading.uid.toUpperCase(), title: catalogTitle(dailyReading, language) })}
-          onPress={() => openPage(new URL(`sutta/${dailyReading.collection}/${dailyReading.uid}/`, SITE_URL).href)}
-          style={({ pressed }) => [ui.card, ui.row, pressed && ui.pressed]}>
-          <Icon name="sunny-outline" size={22} />
-          <View style={ui.grow}>
-            <Text style={ui.eyebrow}>{t('daily.title')}</Text>
-            <Text style={ui.cardTitle}>{catalogTitle(dailyReading, language)}</Text>
-            <Text style={ui.small}>{t('daily.subtitle')}</Text>
-          </View>
-          <Icon name="chevron-forward-outline" size={18} />
-        </Pressable>}
-        {records.readings.length > 0 && <Section title={t('home.reading')}>{records.readings.slice(0, 4).map(item => <ReadingCard key={item.pageUrl} item={item} title={displayTitle(item.uid, item.title)} onPress={() => openPage(item.pageUrl)} />)}</Section>}
-        {listenings.length > 0 && <Section title={t('home.listening')}>{listenings.slice(0, 3).map(item => <ListeningCard key={trackKey(item.track)} item={item} title={displayTitle(item.track.uid, item.track.title)} onPress={() => void resumeAudio(item)} />)}</Section>}
+        {dailyReading && <View style={[ui.card, styles.shareableHomeCard]}>
+          <Pressable accessibilityRole="button"
+            accessibilityLabel={t('daily.open', { uid: dailyReading.uid.toUpperCase(), title: catalogTitle(dailyReading, language) })}
+            onPress={() => openPage(new URL(`sutta/${dailyReading.collection}/${dailyReading.uid}/`, SITE_URL).href)}
+            style={({ pressed }) => pressFeedback(styles.shareableHomeMain, pressed)}>
+            <Icon name="sunny-outline" size={22} />
+            <View style={ui.grow}>
+              <Text style={ui.eyebrow}>{t('daily.title')}</Text>
+              <Text style={ui.cardTitle}>{catalogTitle(dailyReading, language)}</Text>
+              <Text style={ui.small}>{t('daily.subtitle')}</Text>
+            </View>
+            <Icon name="chevron-forward-outline" size={18} />
+          </Pressable>
+          <IconButton icon="share-outline" label={t('share.suttaFor', { title: catalogTitle(dailyReading, language) })}
+            onPress={() => void sharePage(new URL(`sutta/${dailyReading.collection}/${dailyReading.uid}/`, SITE_URL).href, catalogTitle(dailyReading, language))} />
+        </View>}
+        {records.readings.length > 0 && <Section title={t('home.reading')} icon="book-outline">{records.readings.slice(0, 4).map(item => <ReadingCard key={item.pageUrl} item={item} title={displayTitle(item.uid, item.title)} onPress={() => openPage(item.pageUrl)} onShare={() => void sharePage(item.pageUrl, displayTitle(item.uid, item.title))} />)}</Section>}
+        {listenings.length > 0 && <Section title={t('home.listening')} icon="headset-outline">{listenings.slice(0, 3).map(item => <ListeningCard key={trackKey(item.track)} item={item} title={displayTitle(item.track.uid, item.track.title)} onPress={() => void resumeAudio(item)} onShare={() => void sharePage(item.track.pageUrl, displayTitle(item.track.uid, item.track.title), localizeAudioVersionMetadata(language, item.track.version).label)} />)}</Section>}
         {!records.readings.length && !listenings.length && <InfoRow icon="bookmark-outline">{t('home.noProgress')}</InfoRow>}
-        {(records.readings.length > 4 || listenings.length > 3) && <Button secondary icon="time-outline" accessibilityLabel={t('home.history')} onPress={() => { setHistory(true); selectTab('saved'); }}>{t('home.history')}</Button>}
+        {(records.readings.length > 4 || listenings.length > 3) && <Button secondary icon="time-outline" accessibilityLabel={t('home.history')} onPress={() => { setHistory(true); setNotesView(false); selectTab('saved'); }}>{t('home.history')}</Button>}
         <View style={styles.note}><Icon name="phone-portrait-outline" size={19} /><Text style={[ui.small, ui.grow]}>{t('home.localProgress')}</Text></View>
       </ScrollView>}
       {tab === 'saved' && <ScrollView style={ui.page} contentContainerStyle={ui.content}>
         <Text accessibilityRole="header" style={ui.title}>{t('saved.title')}</Text>
-        <View style={styles.switcher}>{[{ value: false, title: t('saved.bookmarks'), icon: 'bookmark-outline' as const }, { value: true, title: t('saved.recent'), icon: 'time-outline' as const }].map(item => <Pressable key={item.title} accessibilityRole="tab" accessibilityLabel={item.title} accessibilityState={{ selected: history === item.value }}
-          onPress={() => setHistory(item.value)} style={[styles.switch, history === item.value && styles.selectedSwitch]}><Icon name={item.icon} size={18} color={history === item.value ? colors.accent : colors.muted} /><Text style={[ui.body, history === item.value && { color: colors.accent, fontWeight: '600' }]}>{item.title}</Text></Pressable>)}</View>
-        {!history && (records.bookmarks.length ? records.bookmarks.map(item => {
+        <View style={styles.switcher}>{[
+          { value: 'bookmarks' as const, title: t('saved.bookmarks'), icon: 'bookmark-outline' as const },
+          { value: 'recent' as const, title: t('saved.recent'), icon: 'time-outline' as const },
+          { value: 'notes' as const, title: t('saved.notes'), icon: 'create-outline' as const },
+        ].map(item => {
+          const selected = item.value === 'bookmarks' ? !history && !notesView : item.value === 'recent' ? history : notesView;
+          return <Pressable key={item.value} accessibilityRole="tab" accessibilityLabel={item.title} accessibilityState={{ selected }}
+            onPress={() => { setHistory(item.value === 'recent'); setNotesView(item.value === 'notes'); }}
+            style={[styles.switch, selected && styles.selectedSwitch]}><Icon name={item.icon} size={18} color={selected ? colors.accent : colors.muted} /><Text style={[ui.body, selected && { color: colors.accent, fontWeight: '600' }]}>{item.title}</Text></Pressable>;
+        })}</View>
+        {!history && !notesView && (records.bookmarks.length ? records.bookmarks.map(item => {
           const title = displayTitle(item.uid, item.title);
           return <View key={item.pageUrl} style={[ui.card, ui.row]}>
             <Pressable accessibilityRole="button" accessibilityLabel={`${t('common.open')} ${title}`} onPress={() => openPage(item.pageUrl, item.position)} style={[ui.grow, { gap: 6 }]}>
@@ -406,12 +599,24 @@ function Companion({ store }: { store: ProgressStore }) {
               store.toggleBookmark({ url: item.pageUrl, title: item.title, uid: item.uid }); refresh();
               setStorageError(previous => previous?.kind === 'bookmark' ? null : previous);
             } catch { setStorageError({ kind: 'bookmark', message: t('error.bookmarkUpdate') }); } }} />
+            <IconButton icon="share-outline" label={t('share.suttaFor', { title })} onPress={() => void sharePage(item.pageUrl, title)} />
           </View>;
         }) : <EmptyState icon="bookmark-outline" title={t('saved.noBookmarks')}>{t('saved.tapBookmark')}</EmptyState>)}
         {history && <>
-          <Section title={t('saved.recentReadings')}>{records.readings.length ? records.readings.map(item => <ReadingCard key={item.pageUrl} item={item} title={displayTitle(item.uid, item.title)} onPress={() => openPage(item.pageUrl)} />) : <EmptyState icon="book-outline" title={t('saved.noRecentReading')}>{t('saved.readingWillAppear')}</EmptyState>}</Section>
-          <Section title={t('saved.recentAudio')}>{listenings.length ? listenings.map(item => <ListeningCard key={trackKey(item.track)} item={item} title={displayTitle(item.track.uid, item.track.title)} onPress={() => void resumeAudio(item)} />) : <EmptyState icon="headset-outline" title={t('saved.noRecentAudio')}>{t('saved.audioWillAppear')}</EmptyState>}</Section>
+          <Section title={t('saved.recentReadings')} icon="book-outline">{records.readings.length ? records.readings.map(item => <ReadingCard key={item.pageUrl} item={item} title={displayTitle(item.uid, item.title)} onPress={() => openPage(item.pageUrl)} onShare={() => void sharePage(item.pageUrl, displayTitle(item.uid, item.title))} />) : <EmptyState icon="book-outline" title={t('saved.noRecentReading')}>{t('saved.readingWillAppear')}</EmptyState>}</Section>
+          <Section title={t('saved.recentAudio')} icon="headset-outline">{listenings.length ? listenings.map(item => <ListeningCard key={trackKey(item.track)} item={item} title={displayTitle(item.track.uid, item.track.title)} onPress={() => void resumeAudio(item)} onShare={() => void sharePage(item.track.pageUrl, displayTitle(item.track.uid, item.track.title), localizeAudioVersionMetadata(language, item.track.version).label)} />) : <EmptyState icon="headset-outline" title={t('saved.noRecentAudio')}>{t('saved.audioWillAppear')}</EmptyState>}</Section>
         </>}
+        {notesView && <View style={{ gap: 12 }}>
+          {records.notes.length ? records.notes.map(item => {
+            const title = displayTitle(item.uid, item.title);
+            return <Pressable key={item.pageUrl} accessibilityRole="button" accessibilityLabel={t('notes.open', { title })}
+              onPress={() => openPage(item.pageUrl)} style={({ pressed }) => pressFeedback(ui.card, pressed)}>
+              <View style={ui.row}><View style={ui.grow}><Text style={ui.eyebrow}>{item.uid.toUpperCase()}</Text><Text style={ui.cardTitle}>{title}</Text></View><Icon name="chevron-forward-outline" size={18} /></View>
+              <Text numberOfLines={4} style={ui.body}>{item.body}</Text>
+              <Text style={ui.small}>{dateLabel(item.updatedAt, language)}</Text>
+            </Pressable>;
+          }) : <EmptyState icon="create-outline" title={t('saved.noNotes')}>{t('saved.notesHint')}</EmptyState>}
+        </View>}
       </ScrollView>}
     </View>
     <MiniPlayer playback={playerControls} onOpen={() => { cancelPendingAudio(); setPlayerVisible(true); }} />
@@ -421,12 +626,31 @@ function Companion({ store }: { store: ProgressStore }) {
         <Icon name={item.icon} color={tab === item.id ? colors.accent : colors.muted} /><Text style={[styles.tabLabel, tab === item.id && styles.selectedLabel]}>{item.label}</Text>
       </Pressable>)}
     </View>}
-    <PlayerSheet visible={playerVisible} onClose={() => { cancelPendingAudio(); setPlayerVisible(false); }} playback={playerControls} onRead={openPage} onInteraction={cancelPendingAudio} />
-    <Modal visible={settingsVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setSettingsVisible(false)}>
+    <PlayerSheet visible={playerVisible} onClose={() => { cancelPendingAudio(); setPlayerVisible(false); }} playback={playerControls} onRead={openPage} onInteraction={cancelPendingAudio}
+      onShare={track => void sharePage(track.pageUrl, displayTitle(track.uid, track.title), localizeAudioVersionMetadata(language, track.version).label)} />
+    <Modal visible={noteVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={closeNoteEditor}>
+      <SafeAreaView style={ui.page}>
+        <View style={styles.header}><Text style={styles.headerTitle}>{currentNote ? t('notes.edit') : t('notes.add')}</Text>
+          {page.uid && <IconButton icon="share-outline" label={t('notes.sharePage')} onPress={shareSutta} />}
+          <IconButton icon="close-outline" label={t('common.close')} onPress={closeNoteEditor} /></View>
+        <ScrollView contentContainerStyle={ui.content} keyboardShouldPersistTaps="handled">
+          <Text accessibilityRole="header" style={ui.sectionTitle}>{t('notes.title', { title: page.title })}</Text>
+          <InfoRow icon="phone-portrait-outline">{t('notes.localOnly')}</InfoRow>
+          <TextInput accessibilityLabel={t('notes.placeholder')} value={noteDraft} onChangeText={setNoteDraft}
+            placeholder={t('notes.placeholder')} placeholderTextColor={colors.muted} maxLength={4_000}
+            multiline autoCapitalize="sentences" autoCorrect textAlignVertical="top" style={styles.noteInput} />
+          <Text style={ui.small}>{formatNumber(noteDraft.length, language)} / 4,000</Text>
+          {noteError && <View style={ui.warning}><Text accessibilityRole="alert" style={ui.warningText}>{noteError}</Text></View>}
+          <Button icon="save-outline" onPress={saveNote} disabled={!noteDraft.trim()}>{t('notes.save')}</Button>
+          {currentNote && <Button secondary icon="trash-outline" onPress={confirmDeleteNote}>{t('notes.delete')}</Button>}
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+    <Modal testID="settings-modal" visible={settingsVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setSettingsVisible(false)}>
       <SafeAreaView style={ui.page}><View style={styles.header}><Text style={styles.headerTitle}>{t('settings.title')}</Text><IconButton icon="close-outline" label={t('nav.closeSettings')} onPress={() => setSettingsVisible(false)} /></View>
         <ScrollView contentContainerStyle={ui.content}>
           <ListeningSaveNotice playback={playerControls} />
-          <Section title={t('settings.language')}>
+          <Section title={t('settings.language')} icon="language-outline">
             <Text style={ui.small}>{t('settings.languageHint')}</Text>
             <View style={styles.languageOptions} accessibilityRole="radiogroup" accessibilityLabel={t('settings.language')}>
               {(['en', 'vi'] as const).map(option => {
@@ -445,7 +669,42 @@ function Companion({ store }: { store: ProgressStore }) {
               })}
             </View>
           </Section>
-          <Section title={t('settings.backup')}>
+          <Section title={t('settings.reminder')} icon="notifications-outline">
+            <View style={styles.reminderSwitchRow}>
+              <View style={ui.grow}>
+                <Text style={ui.body}>{t('settings.reminderLocal')}</Text>
+                <Text style={ui.small}>{dailyReminder
+                  ? t('settings.reminderAt', { time: formatDailyReminderTime(dailyReminder, language) })
+                  : t('settings.reminderOff')}</Text>
+              </View>
+              <Switch accessibilityRole="switch" accessibilityLabel={t('settings.reminderToggle')}
+                accessibilityState={{ checked: Boolean(dailyReminder), disabled: reminderBusy }}
+                value={Boolean(dailyReminder)} disabled={reminderBusy}
+                onValueChange={enabled => enabled ? setReminderChoicesVisible(true) : void disableDailyReminder()} />
+            </View>
+            {dailyReminder && <Button secondary icon="time-outline" disabled={reminderBusy}
+              onPress={() => setReminderChoicesVisible(value => !value)}>{t('settings.reminderChangeTime')}</Button>}
+            {reminderPermissionOff && <InfoRow icon="notifications-off-outline">{t('settings.reminderSystemDisabled')}</InfoRow>}
+            {reminderPermissionOff && <Button secondary icon="settings-outline" onPress={() => {
+              void Linking.openSettings().catch(() => setStorageError({ kind: 'preference', message: t('settings.reminderSettingsFailed') }));
+            }}>{t('settings.openSystemSettings')}</Button>}
+            {reminderChoicesVisible && <View style={styles.reminderChoices}>
+              <Text style={ui.small}>{t('reminder.chooseTitle')}</Text>
+              {DAILY_REMINDER_PRESETS.map(preset => {
+                const selected = dailyReminder?.hour === preset.hour && dailyReminder.minute === preset.minute;
+                return <Pressable key={preset.id} accessibilityRole="radio" accessibilityLabel={`${t(preset.label)} ${formatDailyReminderTime(preset, language)}`}
+                  accessibilityState={{ selected, disabled: reminderBusy }} disabled={reminderBusy}
+                  onPress={() => void enableDailyReminder(preset)}
+                  style={[styles.reminderChoice, selected && styles.reminderChoiceSelected, ui.row]}>
+                  <Icon name={preset.id === 'morning' ? 'sunny-outline' : preset.id === 'midday' ? 'sunny' : 'moon-outline'} size={19} />
+                  <Text style={[ui.body, ui.grow]}>{t(preset.label)}</Text>
+                  <Text style={ui.small}>{formatDailyReminderTime(preset, language)}</Text>
+                </Pressable>;
+              })}
+              <Button secondary icon="close-outline" onPress={() => setReminderChoicesVisible(false)}>{t('common.cancel')}</Button>
+            </View>}
+          </Section>
+          <Section title={t('settings.backup')} icon="documents-outline">
             <InfoRow icon="documents-outline">{t('settings.progressAndBookmarks')}</InfoRow>
             <View style={styles.backupActions}>
               <Button icon="share-outline" accessibilityLabel={t('settings.exportAccessibility')} onPress={() => void exportProgress()} disabled={backupBusy}>{t('settings.export')}</Button>
@@ -455,7 +714,7 @@ function Companion({ store }: { store: ProgressStore }) {
             <InfoRow icon="git-merge-outline">{t('settings.mergeNewer')}</InfoRow>
             <InfoRow icon="alert-circle-outline">{t('settings.importStopsAudio')}</InfoRow>
           </Section>
-          <Section title={t('settings.offline')}>
+          <Section title={t('settings.offline')} icon="cloud-offline-outline">
             <InfoRow icon="cloud-offline-outline">{t('settings.offlineSummary', {
               texts: formatNumber(offlineDatabase.database.manifest.documentCount, language),
               segments: formatNumber(offlineDatabase.database.manifest.segmentCount, language),
@@ -463,7 +722,7 @@ function Companion({ store }: { store: ProgressStore }) {
             <InfoRow icon="search-outline">{t('settings.fullTextSearch')}</InfoRow>
             <InfoRow icon="headset-outline">{t('settings.audioNeedsInternet')}</InfoRow>
           </Section>
-          <Section title={t('settings.contentPrivacy')}>
+          <Section title={t('settings.contentPrivacy')} icon="shield-checkmark-outline">
             <InfoRow icon="book-outline">{t('settings.contentAvailable')}</InfoRow>
             <InfoRow icon="globe-outline">{t('settings.currentVietnameseOnline')}</InfoRow>
             <InfoRow icon="phone-portrait-outline">{t('settings.progressLocal')}</InfoRow>
@@ -477,23 +736,30 @@ function Companion({ store }: { store: ProgressStore }) {
   </SafeAreaView>;
 }
 
-function ReadingCard({ item, title = item.title, onPress }: { item: SavedReading; title?: string; onPress(): void }) {
+function ReadingCard({ item, title, onPress, onShare }: { item: SavedReading; title: string; onPress(): void; onShare(): void }) {
   const { language, t } = useLanguage();
-  return <Pressable accessibilityRole="button" accessibilityLabel={t('reading.continue', { title })} onPress={onPress} style={({ pressed }) => [ui.card, pressed && ui.pressed]}>
-    <View style={ui.row}><Text style={[ui.eyebrow, ui.grow]}>{item.uid?.toUpperCase() ?? t('reading.continueAll')}</Text><Text style={ui.small}>{dateLabel(item.updatedAt, language)}</Text></View>
-    <Text style={ui.cardTitle}>{cleanTitle(title)}</Text><ProgressBar value={item.scrollRatio} />
-    <View style={ui.row}><Text style={[ui.small, ui.grow]}>{item.segmentId
-      ? t('reading.segment', { segment: item.segmentId })
-      : t('reading.position', { percent: Math.round(item.scrollRatio * 100) })}</Text><Icon name="arrow-forward-outline" size={18} /></View>
-  </Pressable>;
+  return <View style={[ui.card, styles.shareableRecordCard]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={t('reading.continue', { title })} onPress={onPress} style={({ pressed }) => pressFeedback(styles.shareableRecordMain, pressed)}>
+      <View style={ui.row}><Text style={[ui.eyebrow, ui.grow]}>{item.uid?.toUpperCase() ?? t('reading.continueAll')}</Text><Text style={ui.small}>{dateLabel(item.updatedAt, language)}</Text></View>
+      <Text style={ui.cardTitle}>{cleanTitle(title)}</Text><ProgressBar value={item.scrollRatio} />
+      <View style={ui.row}><Text style={[ui.small, ui.grow]}>{item.segmentId
+        ? t('reading.segment', { segment: item.segmentId })
+        : t('reading.position', { percent: Math.round(item.scrollRatio * 100) })}</Text><Icon name="arrow-forward-outline" size={18} /></View>
+    </Pressable>
+    <IconButton icon="share-outline" label={t('share.suttaFor', { title })} onPress={onShare} />
+  </View>;
 }
-function ListeningCard({ item, title = item.track.title, onPress }: { item: SavedListening; title?: string; onPress(): void }) {
+function ListeningCard({ item, title, onPress, onShare }: { item: SavedListening; title: string; onPress(): void; onShare(): void }) {
   const { language, t } = useLanguage();
-  return <Pressable accessibilityRole="button" accessibilityLabel={t('listening.continue', { title, version: item.track.version.label })} onPress={onPress} style={({ pressed }) => [ui.card, pressed && ui.pressed]}>
-    <View style={ui.row}><Icon name="headset-outline" size={18} /><Text style={[ui.eyebrow, ui.grow]}>{item.track.uid.toUpperCase()}</Text><Text style={ui.small}>{dateLabel(item.updatedAt, language)}</Text></View>
-    <Text style={ui.cardTitle}>{title}</Text><Text style={ui.small}>{item.track.version.label}</Text>
-    <ProgressBar value={item.position / item.duration} /><Text style={ui.small}>{item.completed ? t('listening.completed') : `${clock(item.position)} / ${clock(item.duration)}`}</Text>
-  </Pressable>;
+  const version = localizeAudioVersionMetadata(language, item.track.version);
+  return <View style={[ui.card, styles.shareableRecordCard]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={t('listening.continue', { title, version: version.label })} onPress={onPress} style={({ pressed }) => pressFeedback(styles.shareableRecordMain, pressed)}>
+      <View style={ui.row}><Icon name="headset-outline" size={18} /><Text style={[ui.eyebrow, ui.grow]}>{item.track.uid.toUpperCase()}</Text><Text style={ui.small}>{dateLabel(item.updatedAt, language)}</Text></View>
+      <Text style={ui.cardTitle}>{title}</Text><Text style={ui.small}>{version.label}</Text>
+      <ProgressBar value={item.position / item.duration} /><Text style={ui.small}>{item.completed ? t('listening.completed') : `${clock(item.position)} / ${clock(item.duration)}`}</Text>
+    </Pressable>
+    <IconButton icon="share-outline" label={t('share.audioFor', { title })} onPress={onShare} />
+  </View>;
 }
 
 const styles = StyleSheet.create({
@@ -507,11 +773,20 @@ const styles = StyleSheet.create({
   tabLabel: { fontSize: 12, lineHeight: 18, color: colors.muted }, selectedLabel: { color: colors.accent, fontWeight: '600' },
   note: { flexDirection: 'row', gap: 10, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 20 },
   availability: { gap: 4 },
+  shareableHomeCard: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  shareableHomeMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  shareableRecordCard: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  shareableRecordMain: { flex: 1, gap: 10 },
   backupActions: { flexDirection: 'row', gap: 8 },
   languageOptions: { flexDirection: 'row', gap: 8 },
   languageOption: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 4, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
   languageOptionSelected: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
   languageOptionTextSelected: { color: colors.accent, fontWeight: '600' },
+  reminderSwitchRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  reminderChoices: { gap: 8, paddingTop: 4 },
+  reminderChoice: { minHeight: 48, paddingHorizontal: 12, borderWidth: 1, borderColor: colors.line, borderRadius: 4 },
+  reminderChoiceSelected: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  noteInput: { minHeight: 180, padding: 12, color: colors.ink, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 4, fontSize: 16, lineHeight: 24 },
   switcher: { flexDirection: 'row', backgroundColor: colors.soft, borderRadius: 4, padding: 3 },
   switch: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' }, selectedSwitch: { backgroundColor: colors.surface, borderRadius: 3 },
 });

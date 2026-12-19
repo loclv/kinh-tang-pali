@@ -10,8 +10,9 @@ const checker = resolve('scripts/check-sitemaps.py');
 const origin = 'https://example.org/site/';
 const ns = 'http://www.sitemaps.org/schemas/sitemap/0.9';
 
-test('the pages sitemap includes the public audio directory', () => {
+test('the pages sitemap includes public pages and the app download page', () => {
   assert.ok(sitemapPaths('pages').includes('audio/'));
+  assert.ok(sitemapPaths('pages').includes('app/'));
 });
 
 test('built sitemap parser accepts valid XML and rejects broken, out-of-scope, or unlisted files', () => {

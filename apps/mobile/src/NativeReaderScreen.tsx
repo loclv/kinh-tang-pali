@@ -13,9 +13,9 @@ import {
   readerColumnOrder, readerLayerForLanguage,
 } from './offline-database-core';
 import { colors } from './theme';
-import { Button, clock, EmptyState, Icon, IconButton, InfoRow, ui, type IconName } from './ui';
+import { Button, clock, EmptyState, Icon, IconButton, InfoRow, pressFeedback, ui, type IconName } from './ui';
 import { useLanguage } from './LanguageProvider';
-import { formatNumber, translateError, type MessageKey } from './localization';
+import { formatNumber, localizeAudioVersionMetadata, translateError, type MessageKey } from './localization';
 
 export interface NativeReaderHandle {
   capture(): Promise<boolean>;
@@ -34,6 +34,7 @@ interface NativeReaderProps {
   onReading(position: ReadingPosition): boolean;
   onNavigation(back: boolean): void;
   onAudio(track: NativeTrack): void;
+  onShare?(url: string, title: string, detail?: string): void;
   onError(message: string): void;
 }
 
@@ -110,6 +111,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
   const scrollMetrics = useRef({ offset: 0, content: 1, viewport: 1 });
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSaved = useRef('');
+  const pendingPositions = useRef(new Map<string, ReadingPosition>());
   const navigationRequest = useRef(0);
   const scheduleSaveRef = useRef<() => void>(() => {});
   const data = props.database.database;
@@ -118,14 +120,28 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
   currentLayer.current = layer;
   currentSize.current = textSize;
 
+  const retryPendingPositions = useCallback((exceptPageUrl?: string) => {
+    let complete = true;
+    for (const [savedPageUrl, position] of pendingPositions.current) {
+      if (savedPageUrl === exceptPageUrl) continue;
+      let saved = false;
+      try { saved = props.onReading(position); } catch { /* Keep failed progress available for retry. */ }
+      if (saved) pendingPositions.current.delete(savedPageUrl);
+      else complete = false;
+    }
+    return complete;
+  }, [props.onReading]);
+
   const saveVisiblePosition = useCallback(() => {
     const activeDoc = currentDoc.current;
-    if (!activeDoc) return true;
+    const activePageUrl = activeDoc ? pageUrl(props.siteUrl, activeDoc.collection, activeDoc.uid) : undefined;
+    const pendingSaved = retryPendingPositions(activePageUrl);
+    if (!activeDoc) return pendingSaved;
     const ratio = Math.max(0, Math.min(1,
       scrollMetrics.current.offset / Math.max(1, scrollMetrics.current.content - scrollMetrics.current.viewport)));
     const segmentId = visibleSegment.current;
     const position: ReadingPosition = {
-      pageUrl: pageUrl(props.siteUrl, activeDoc.collection, activeDoc.uid),
+      pageUrl: activePageUrl!,
       title: documentTitle(activeDoc, language),
       uid: activeDoc.uid,
       segmentId,
@@ -136,10 +152,15 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       textSize: currentSize.current,
     };
     const signature = JSON.stringify(position);
-    if (signature === lastSaved.current) return true;
-    lastSaved.current = signature;
-    return props.onReading(position);
-  }, [language, props.onReading, props.siteUrl]);
+    if (signature === lastSaved.current && !pendingPositions.current.has(position.pageUrl)) return pendingSaved;
+    let saved = false;
+    try { saved = props.onReading(position); } catch { /* Keep failed progress available for retry. */ }
+    if (saved) {
+      lastSaved.current = signature;
+      pendingPositions.current.delete(position.pageUrl);
+    } else pendingPositions.current.set(position.pageUrl, position);
+    return saved && pendingSaved;
+  }, [language, props.onReading, props.siteUrl, retryPendingPositions]);
 
   const scheduleSave = useCallback(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -161,8 +182,9 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       if (request !== navigationRequest.current) return false;
       const canonicalUrl = pageUrl(props.siteUrl, collection, uid);
       let saved = requestedPosition ?? null;
+      let readingError: string | null = null;
       try { saved ??= props.getReading(canonicalUrl); }
-      catch (error) { props.onError(error instanceof Error ? error.message : 'Không đọc được vị trí đã lưu.'); }
+      catch (error) { readingError = error instanceof Error ? error.message : 'Không đọc được vị trí đã lưu.'; }
       const preferredLayer = readerLayerForLanguage(language, saved?.column, loaded.offlineExcludedLayers);
       const preferredSize = Math.max(0, Math.min(4, saved?.textSize ?? 1));
       visibleSegment.current = saved?.segmentId ?? loaded.segments[0]?.id ?? null;
@@ -179,6 +201,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       setDocumentLoading(false);
       props.onPage({ url: canonicalUrl, title: documentTitle(loaded, language), uid: loaded.uid });
       props.onNavigation(true);
+      if (readingError) props.onError(readingError);
       if (saved) {
         const segmentIndex = loaded.segments.findIndex(segment => segment.id === saved!.segmentId);
         const fallbackIndex = Math.round(saved.scrollRatio * Math.max(0, loaded.segments.length - 1));
@@ -286,11 +309,10 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
   useEffect(() => () => { if (saveTimer.current) clearTimeout(saveTimer.current); }, []);
 
   const openAudioChoices = useCallback(async () => {
-    if (!data || !document) return;
     setAudioLoading(true);
     try {
-      const playlist = await data.getAudioPlaylist(document.collection);
-      const track = playlist.find(item => item.uid === document.uid);
+      const playlist = await data!.getAudioPlaylist(document!.collection);
+      const track = playlist.find(item => item.uid === document!.uid);
       if (!track?.versions.length) {
         setViewError('Bản audio của bài này chưa có trên website.');
         return;
@@ -302,18 +324,18 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       setViewError(error instanceof Error ? error.message : 'Không mở được danh sách audio.');
     } finally { setAudioLoading(false); }
   }, [data, document]);
+  const closeAudioChoices = useCallback(() => setAudioSheetVisible(false), []);
 
   const startAudio = useCallback(async (versionId: OfflineAudioTrack['versions'][number]['id']) => {
-    if (!data || !document) return;
     try {
-      const playlist = await data.getAudioPlaylist(document.collection);
-      const startIndex = playlist.findIndex(item => item.uid === document.uid);
+      const playlist = await data!.getAudioPlaylist(document!.collection);
+      const startIndex = playlist.findIndex(item => item.uid === document!.uid);
       const current = playlist[startIndex];
       const version = current?.versions.find(item => item.id === versionId);
       if (!current || !version) throw new Error('Bản audio đã chọn không còn trong danh sách.');
       const track: NativeTrack = {
-        uid: document.uid, title: documentTitle(document, language),
-        pageUrl: pageUrl(props.siteUrl, document.collection, document.uid), version,
+        uid: document!.uid, title: documentTitle(document!, language),
+        pageUrl: pageUrl(props.siteUrl, document!.collection, document!.uid), version,
       };
       setAudioSheetVisible(false);
       props.onAudio(track);
@@ -343,7 +365,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
   const activeColumn = document?.layers.find(item => item.id === layer);
   const activeColumnCredit = activeColumn ? layerCreditForLanguage(activeColumn, language) : undefined;
   const activeColumnNote = activeColumn ? layerNoteForLanguage(activeColumn, language) : undefined;
-  const collectionLabel = (code: CollectionCode) => collections.find(item => item.code === code)?.label ?? code.toUpperCase();
+  const collectionLabel = (code: CollectionCode) => collections.find(item => item.code === code)!.label;
 
   if (documentLoading) return <View style={styles.center}><ActivityIndicator color={colors.accent} /><Text style={ui.body}>{t('reader.openingSavedText')}</Text></View>;
   if (viewError && !document) return <View style={ui.content}><EmptyState icon="alert-circle-outline" title={t('reader.couldNotOpen')}>{translateError(language, viewError)}</EmptyState><Button secondary onPress={() => setViewError(null)}>{t('common.close')}</Button></View>;
@@ -381,18 +403,23 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
         const statusIconName = language === 'en'
           ? item.hasEnglishText ? 'checkmark-circle-outline' : 'alert-circle-outline'
           : statusIcon[item.status] ?? 'document-outline';
-        return <Pressable accessibilityRole="button" accessibilityLabel={`${t('common.open')} ${item.uid.toUpperCase()} ${title}`}
-          onPress={() => void openDocument(item.collection, item.uid)} style={({ pressed }) => [styles.suttaRow, pressed && ui.pressed]}>
-          <View style={styles.rowMeta}><Text style={ui.eyebrow}>{item.uid.toUpperCase()}</Text>
-            {query.trim() && <Text style={ui.small}>{collectionLabel(item.collection)}</Text>}
-          </View>
-          <View style={ui.grow}><Text style={styles.suttaTitle}>{title}</Text>
-            <View style={styles.suttaMeta}><Text style={ui.small}>{t('library.segments', { count: formatNumber(item.segmentCount, language) })}</Text>
-              <View style={styles.statusMeta}><Icon name={statusIconName} color={colors.muted} size={14} /><Text style={ui.small}>{statusLabel}</Text></View>
+        const itemUrl = new URL(`sutta/${item.collection}/${item.uid}/`, props.siteUrl).href;
+        return <View style={styles.suttaRow}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${t('common.open')} ${item.uid.toUpperCase()} ${title}`}
+            onPress={() => void openDocument(item.collection, item.uid)} style={({ pressed }) => pressFeedback(styles.suttaMain, pressed)}>
+            <View style={styles.rowMeta}><Text style={ui.eyebrow}>{item.uid.toUpperCase()}</Text>
+              {query.trim() && <Text style={ui.small}>{collectionLabel(item.collection)}</Text>}
             </View>
-          </View>
-          <Icon name="chevron-forward-outline" size={18} />
-        </Pressable>;
+            <View style={ui.grow}><Text style={styles.suttaTitle}>{title}</Text>
+              <View style={styles.suttaMeta}><Text style={ui.small}>{t('library.segments', { count: formatNumber(item.segmentCount, language) })}</Text>
+                <View style={styles.statusMeta}><Icon name={statusIconName} color={colors.muted} size={14} /><Text style={ui.small}>{statusLabel}</Text></View>
+              </View>
+            </View>
+            <Icon name="chevron-forward-outline" size={18} />
+          </Pressable>
+          {props.onShare && <IconButton icon="share-outline" label={t('share.suttaFor', { title })}
+            onPress={() => props.onShare?.(itemUrl, title)} />}
+        </View>;
       }} />
   </View>;
 
@@ -410,6 +437,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
   const layers = document.layers;
   return <View style={styles.reader}>
     <FlatList<CanonSegment> key={`${document.collection}/${document.uid}/${readerKey}`} ref={list}
+      testID="native-reader-segments"
       data={document.segments} keyExtractor={segment => segment.id} onScroll={onScroll} scrollEventThrottle={250}
       onViewableItemsChanged={onViewableItemsChanged} viewabilityConfig={viewabilityConfig}
       onScrollToIndexFailed={({ index }) => setTimeout(() => list.current?.scrollToIndex({ index, animated: false, viewPosition: 0.12 }), 100)}
@@ -440,11 +468,11 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
         </View>
         {document.offlineExcludedLayers?.viCurrent && <InfoRow icon="globe-outline">{t('reader.excludedLayerNotice')}</InfoRow>}
         {activeColumn && <View style={styles.layerCredit}>
-          <Text style={styles.layerTitle}>{t(columns.find(item => item.id === activeColumn.id)?.label ?? 'layer.vietnamese2026')} · {activeColumn.standing === 'authority' ? t('layer.paliAuthority') : activeColumn.standing === 'reference' ? t('layer.reference') : t('layer.project')}</Text>
+          <Text style={styles.layerTitle}>{t(columns.find(item => item.id === activeColumn.id)!.label)} · {activeColumn.standing === 'authority' ? t('layer.paliAuthority') : activeColumn.standing === 'reference' ? t('layer.reference') : t('layer.project')}</Text>
           {!!activeColumnCredit && <Text numberOfLines={layerCreditExpanded ? undefined : 2} style={ui.small}>{activeColumnCredit}</Text>}
           {!!activeColumnNote && layerCreditExpanded && <Text style={ui.small}>{activeColumnNote}</Text>}
           {(activeColumnCredit || activeColumnNote) && <Pressable accessibilityRole="button"
-            accessibilityLabel={t(layerCreditExpanded ? 'layer.hideSource' : 'layer.showSource', { title: t(columns.find(item => item.id === activeColumn.id)?.label ?? 'layer.vietnamese2026') })}
+            accessibilityLabel={t(layerCreditExpanded ? 'layer.hideSource' : 'layer.showSource', { title: t(columns.find(item => item.id === activeColumn.id)!.label) })}
             accessibilityState={{ expanded: layerCreditExpanded }} onPress={() => setLayerCreditExpanded(value => !value)} style={styles.layerInfoToggle}>
             <Icon name="information-circle-outline" size={16} />
             <Text style={ui.small}>{layerCreditExpanded ? t('common.hide') : t('layer.source')}</Text>
@@ -473,30 +501,38 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
       </View>}
       renderItem={({ item }) => <SegmentRow segment={item} layer={layer} textSize={textSize} />}
     />
-    <Modal visible={audioSheetVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setAudioSheetVisible(false)}>
+    <Modal visible={audioSheetVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={closeAudioChoices}>
       <SafeAreaView style={ui.page}>
         <View style={styles.audioHeader}><Text style={ui.eyebrow}>{t('reader.audioListTitle')}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={t('reader.closeAudioList')} onPress={() => setAudioSheetVisible(false)} style={styles.close}><Icon name="close-outline" /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('reader.closeAudioList')} onPress={closeAudioChoices} style={styles.close}><Icon name="close-outline" /></Pressable>
         </View>
         <ScrollView contentContainerStyle={ui.content}>
           <Text accessibilityRole="header" style={ui.sectionTitle}>{document.uid.toUpperCase()} · {documentTitle(document, language)}</Text>
           <InfoRow icon="cloud-outline">{t('reader.audioNeedsInternet')}</InfoRow>
-          {audioVersions.map(version => <View key={version.id} style={[ui.card, styles.audioVersion]}>
-            <Pressable accessibilityRole="button" accessibilityLabel={t('reader.playVersion', { version: version.label })} onPress={() => void startAudio(version.id)}
-              style={({ pressed }) => [styles.audioChoice, pressed && ui.pressed]}>
-              <Icon name="play-circle-outline" size={22} />
-              <View style={ui.grow}><Text style={ui.body}>{version.label}</Text>
-                <Text style={ui.small}>{clock(version.duration_seconds)} · {version.review_status === 'pending' ? t('reader.pendingReview') : t('reader.reviewed')}</Text></View>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={expandedAudioVersion === version.id
-              ? t('reader.hideAudioInfo', { version: version.label }) : t('reader.showAudioInfo', { version: version.label })}
-              accessibilityState={{ expanded: expandedAudioVersion === version.id }} onPress={() => setExpandedAudioVersion(current => current === version.id ? null : version.id)}
-              style={styles.audioInfo}>
-              <Icon name="information-circle-outline" size={17} /><Text style={ui.small}>{t('reader.audioInfo')}</Text>
-              <Icon name={expandedAudioVersion === version.id ? 'chevron-up-outline' : 'chevron-down-outline'} size={16} />
-            </Pressable>
-            {expandedAudioVersion === version.id && <Text style={ui.small}>{version.description}</Text>}
-          </View>)}
+          {audioVersions.map(version => {
+            const audioVersion = localizeAudioVersionMetadata(language, version);
+            const pageUrl = new URL(`sutta/${document.collection}/${document.uid}/`, props.siteUrl).href;
+            return <View key={version.id} style={[ui.card, styles.audioVersion]}>
+              <View style={styles.audioChoiceRow}>
+                <Pressable accessibilityRole="button" accessibilityLabel={t('reader.playVersion', { version: audioVersion.label })} onPress={() => void startAudio(version.id)}
+                  style={({ pressed }) => pressFeedback(styles.audioChoice, pressed)}>
+                  <Icon name="play-circle-outline" size={22} />
+                  <View style={ui.grow}><Text style={ui.body}>{audioVersion.label}</Text>
+                    <Text style={ui.small}>{clock(version.duration_seconds)} · {version.review_status === 'pending' ? t('reader.pendingReview') : t('reader.reviewed')}</Text></View>
+                </Pressable>
+                {props.onShare && <IconButton icon="share-outline" label={t('share.audioFor', { title: `${documentTitle(document, language)} · ${audioVersion.label}` })}
+                  onPress={() => props.onShare?.(pageUrl, documentTitle(document, language), audioVersion.label)} />}
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel={expandedAudioVersion === version.id
+                ? t('reader.hideAudioInfo', { version: audioVersion.label }) : t('reader.showAudioInfo', { version: audioVersion.label })}
+                accessibilityState={{ expanded: expandedAudioVersion === version.id }} onPress={() => setExpandedAudioVersion(current => current === version.id ? null : version.id)}
+                style={styles.audioInfo}>
+                <Icon name="information-circle-outline" size={17} /><Text style={ui.small}>{t('reader.audioInfo')}</Text>
+                <Icon name={expandedAudioVersion === version.id ? 'chevron-up-outline' : 'chevron-down-outline'} size={16} />
+              </Pressable>
+              {expandedAudioVersion === version.id && <Text style={ui.small}>{audioVersion.description}</Text>}
+            </View>;
+          })}
         </ScrollView>
       </SafeAreaView>
     </Modal>
@@ -545,8 +581,9 @@ const styles = StyleSheet.create({
   collectionLabelSelected: { color: colors.accent },
   searching: { flexDirection: 'row', justifyContent: 'center', gap: 8, paddingVertical: 8 },
   listContent: { paddingHorizontal: 16, paddingBottom: 24 },
-  suttaRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 10, paddingVertical: 10,
+  suttaRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  suttaMain: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 12 },
   rowMeta: { width: 54, gap: 2 },
   suttaMeta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 10 },
   statusMeta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
@@ -585,7 +622,8 @@ const styles = StyleSheet.create({
   comment: { color: colors.muted, fontSize: 13, lineHeight: 21, paddingLeft: 10, borderLeftWidth: 2, borderColor: colors.line },
   audioHeader: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, borderBottomWidth: 1, borderColor: colors.line },
   audioVersion: { gap: 8, padding: 12 },
-  audioChoice: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  audioChoiceRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  audioChoice: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 },
   audioInfo: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
   close: { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
 });

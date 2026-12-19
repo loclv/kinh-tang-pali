@@ -12,6 +12,7 @@ interface Props {
   title?: string;
   description?: string;
   noindex?: boolean;
+  minimal?: boolean;
   /** Absolute URL of a social preview image, with its alt text. */
   image?: { url: string; alt: string };
   /** `article` for a sutta; everything else is a `website` page. */
@@ -23,6 +24,7 @@ const {
   title = SITE_NAME,
   description = 'Đọc Kinh tạng Pāli tiếng Việt, đối chiếu từng đoạn với Pāli và bản English. Tra cứu năm bộ Nikāya, nguồn văn bản và lịch sử biên tập.',
   noindex = false,
+  minimal = false,
   image: pageImage,
   type = 'website',
   schema = [],
@@ -39,6 +41,7 @@ const navigation = [
   { label: 'Trung Bộ', path: 'sutta/mn/' },
   { label: 'Tìm kiếm', path: 'search/' },
   { label: 'Audio', path: 'audio/' },
+  { label: 'Ứng dụng', path: 'app/' },
   { label: 'Nguồn', path: 'credits/' },
   { label: 'Chất lượng', path: 'quality/' },
 ];
@@ -68,13 +71,15 @@ const pageSchema = {
     <meta name="author" content={SITE_EDITOR} />
     <meta name="generator" content={Astro.generator} />
     <meta name="google-site-verification" content="Ydzx5wL5Yz9xT3ASFAU_l67uQgb5iIQBITZJjuA2EAE" />
-    <script is:inline async src="https://www.googletagmanager.com/gtag/js?id=G-S46SKHJTPB"></script>
-    <script is:inline>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      gtag('config', 'G-S46SKHJTPB');
-    </script>
+    {!minimal && <>
+      <script is:inline async src="https://www.googletagmanager.com/gtag/js?id=G-S46SKHJTPB"></script>
+      <script is:inline>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+        gtag('js', new Date());
+        gtag('config', 'G-S46SKHJTPB');
+      </script>
+    </>}
     <title>{title}</title>
     <link rel="canonical" href={canonical} />
     <meta name="robots" content={noindex ? 'noindex,follow' : 'index,follow'} />
@@ -101,9 +106,9 @@ const pageSchema = {
     <link rel="stylesheet" href={withBase('styles/tokens.css')} />
     <link rel="stylesheet" href={withBase('styles/global.css')} />
   </head>
-  <body>
+  <body class={minimal ? 'minimal-page' : undefined}>
     <a class="skip-link" href="#main-content">Đến nội dung chính</a>
-    <header class="site-header" data-pagefind-ignore>
+    {!minimal && <header class="site-header" data-pagefind-ignore>
       <a class="brand" href={withBase()} aria-label="Kinh Tạng Pāli Việt · Trang chủ">
         <BrandMark />
         <span class="brand-copy">
@@ -117,16 +122,15 @@ const pageSchema = {
         ))}
         <a class="button feedback-button" href="https://github.com/streamentry/kinh-tang-pali/issues/new?template=gop-y.md" target="_blank" rel="noopener noreferrer">Góp ý chỉnh sửa</a>
       </nav>
-    </header>
+    </header>}
     <slot />
-    <footer class="site-footer" data-pagefind-ignore>
+    {!minimal && <footer class="site-footer" data-pagefind-ignore>
       <div class="footer-heading">
         <span class="footer-brand"><BrandMark class="brand-mark" /><strong>Kinh Tạng Pāli Việt</strong></span>
         <nav aria-label="Liên kết cuối trang">
           <a href={withBase('credits/')}>Nguồn &amp; giấy phép</a>
           <a href={withBase('audio/')}>Audio sách nói</a>
-          <a href="https://apps.apple.com/vn/app/id6841761612">Ứng dụng trên App Store</a>
-          <a href="https://play.google.com/store/apps/details?id=io.github.streamentry.kinhtangpali">Ứng dụng trên Google Play</a>
+          <a href={withBase('app/')}>Tải ứng dụng</a>
           <a href={withBase('privacy/')}>Quyền riêng tư</a>
           <a href="https://streamentry.github.io/streamentry/" target="_blank" rel="noopener noreferrer">Hướng Đến Nhập Lưu</a>
           <a href="mailto:tostreamentry@gmail.com">Liên hệ / hỗ trợ</a>
@@ -142,15 +146,15 @@ const pageSchema = {
         Bản dựng: <time datetime={BUILD_INFO.iso}>{BUILD_INFO.label}</time>
         {BUILD_INFO.commit && <> · <a href={`https://github.com/streamentry/kinh-tang-pali/commit/${BUILD_INFO.commit}`} target="_blank" rel="noopener noreferrer" aria-label={`Commit ${BUILD_INFO.commit} trên GitHub`}><code>{BUILD_INFO.commit}</code></a></>}
       </p>
-    </footer>
-    <script>
+    </footer>}
+    {!minimal && <script>
       import { installNativeBridge } from '../lib/native/web-bridge';
       installNativeBridge();
-    </script>
-    <script>
-      // Inert unless the build is configured and the reader opted in on the privacy page.
+    </script>}
+    {!minimal && <script>
+      // Inert unless the build carries a telemetry configuration. Never runs on minimal pages, which have no privacy link.
       import { siteTelemetry } from '../lib/telemetry/site';
       siteTelemetry();
-    </script>
+    </script>}
   </body>
 </html>

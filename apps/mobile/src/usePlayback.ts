@@ -8,10 +8,14 @@ import type { NativeTrack } from '../../../src/lib/native/protocol';
 
 function lockScreenMetadata(track: NativeTrack, sourceUrl: string | undefined) {
   const part = track.version.parts?.findIndex(item => item.url === sourceUrl) ?? -1;
+  const englishLabel = track.version.label === 'Vietnamese 2026' || track.version.label === 'English translation'
+    || track.version.label === 'Explanation for children' || track.version.label === 'Explanation for adults'
+    || track.version.label === 'Explanation for older adults';
+  const partLabel = englishLabel ? 'Part' : 'Phần';
   return {
     title: track.title,
-    artist: track.version.label + (part >= 0 ? ` · Phần ${part + 1}/${track.version.parts!.length}` : ''),
-    albumTitle: 'Kinh Tạng Pāli Việt',
+    artist: track.version.label + (part >= 0 ? ` · ${partLabel} ${part + 1}/${track.version.parts!.length}` : ''),
+    albumTitle: englishLabel ? 'Pāli Canon' : 'Kinh Tạng Pāli Việt',
   };
 }
 

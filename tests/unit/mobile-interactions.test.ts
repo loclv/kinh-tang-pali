@@ -49,6 +49,8 @@ test('closing the player cancels its drag, and hidden or invalid changes never s
   seeking.configure('mn1:original', true);
   assert.deepEqual(seeking.complete('mn1:original', 90), { type: 'ignore' });
   assert.deepEqual(seeking.change('mn1:original', NaN), { type: 'ignore' });
+  assert.deepEqual(seeking.change(null, 30), { type: 'ignore' });
+  assert.deepEqual(seeking.start(null, 30), { type: 'ignore' });
   assert.deepEqual(seeking.change('mn1:original', 30), { type: 'seek', position: 30 });
 });
 

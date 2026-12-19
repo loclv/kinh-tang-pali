@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 
 verify_signer = runpy.run_path(str(Path(__file__).with_name("verify-android-preview.py")))["verify_signer"]
+verify_local_notification_manifest = runpy.run_path(str(Path(__file__).with_name("verify-android-preview.py")))["verify_local_notification_manifest"]
 smoke_module = runpy.run_path(str(Path(__file__).with_name("android-smoke.py")))
 Smoke = smoke_module["Smoke"]
 SmokeFailure = smoke_module["SmokeFailure"]
@@ -19,6 +20,7 @@ find_play_button_with_visible_info = smoke_module["find_play_button_with_visible
 play_screenshot_files = runpy.run_path(str(Path(__file__).with_name("store_media.py")))["screenshot_files"]
 asc_module = runpy.run_path(str(Path(__file__).with_name("store_asc.py")))
 asc_locale_screenshots = asc_module["locale_screenshots"]
+APP_STORE_VERSION = asc_module["VERSION"]
 play_listing_screenshots = runpy.run_path(str(Path(__file__).with_name("store_play.py")))["listing_screenshots"]
 EXPECTED = "fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c"
 OTHER = "0123456789abcdef" * 4
@@ -296,13 +298,13 @@ class AppStoreReviewReplacementTests(unittest.TestCase):
         }}
         version = {
             "id": "version-id", "type": "appStoreVersions",
-            "attributes": {"versionString": "1.0.5", "appStoreState": "WAITING_FOR_REVIEW"},
+            "attributes": {"versionString": APP_STORE_VERSION, "appStoreState": "WAITING_FOR_REVIEW"},
         }
         replacement = {"data": [{
             "id": "build-9", "attributes": {"version": "9", "processingState": "VALID"},
             "relationships": {"preReleaseVersion": {"data": {"type": "preReleaseVersions", "id": "pre-release"}}},
         }], "included": [{
-            "id": "pre-release", "type": "preReleaseVersions", "attributes": {"version": "1.0.5"},
+            "id": "pre-release", "type": "preReleaseVersions", "attributes": {"version": APP_STORE_VERSION},
         }]}
         pending = {"data": [{"id": "submission", "attributes": {"state": "WAITING_FOR_REVIEW"}}]}
         calls = []
@@ -365,12 +367,12 @@ class AppStoreReviewReplacementTests(unittest.TestCase):
             "appStoreVersion": {"data": {"type": "appStoreVersions", "id": "version-id"}},
         }}
         other = {"id": "other-item"}
-        version = {"id": "version-id", "type": "appStoreVersions", "attributes": {"versionString": "1.0.5"}}
+        version = {"id": "version-id", "type": "appStoreVersions", "attributes": {"versionString": APP_STORE_VERSION}}
         replacement = {"data": [{
             "id": "build-9", "attributes": {"version": "9", "processingState": "VALID"},
             "relationships": {"preReleaseVersion": {"data": {"type": "preReleaseVersions", "id": "pre-release"}}},
         }], "included": [{
-            "id": "pre-release", "type": "preReleaseVersions", "attributes": {"version": "1.0.5"},
+            "id": "pre-release", "type": "preReleaseVersions", "attributes": {"version": APP_STORE_VERSION},
         }]}
         mutations = []
 
@@ -404,12 +406,12 @@ class AppStoreReviewReplacementTests(unittest.TestCase):
         item = {"id": "old-item", "relationships": {
             "appStoreVersion": {"data": {"type": "appStoreVersions", "id": "version-id"}},
         }}
-        version = {"id": "version-id", "type": "appStoreVersions", "attributes": {"versionString": "1.0.5"}}
+        version = {"id": "version-id", "type": "appStoreVersions", "attributes": {"versionString": APP_STORE_VERSION}}
         replacement = {"data": [{
             "id": "build-9", "attributes": {"version": "9", "processingState": "VALID"},
             "relationships": {"preReleaseVersion": {"data": {"type": "preReleaseVersions", "id": "pre-release"}}},
         }], "included": [{
-            "id": "pre-release", "type": "preReleaseVersions", "attributes": {"version": "1.0.5"},
+            "id": "pre-release", "type": "preReleaseVersions", "attributes": {"version": APP_STORE_VERSION},
         }]}
         reads = []
         mutations = []
@@ -508,6 +510,24 @@ class LanguageSmokeTests(unittest.TestCase):
 
 
 class SignerVerificationTests(unittest.TestCase):
+    def test_local_notifications_keep_scheduled_delivery_without_firebase_push(self):
+        badging = "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'"
+        manifest = "receiver expo.modules.notifications.service.NotificationsService"
+        verify_local_notification_manifest(badging, manifest)
+
+    def test_local_notification_manifest_rejects_remote_firebase_wiring(self):
+        with self.assertRaisesRegex(RuntimeError, "Firebase Cloud Messaging"):
+            verify_local_notification_manifest(
+                "uses-permission: name='com.google.android.c2dm.permission.RECEIVE'",
+                "expo.modules.notifications.service.NotificationsService",
+            )
+        with self.assertRaisesRegex(RuntimeError, "Firebase notification components"):
+            verify_local_notification_manifest(
+                "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+                "expo.modules.notifications.service.NotificationsService "
+                "com.google.firebase.messaging.FirebaseMessagingService",
+            )
+
     def test_scheme_label_from_the_actual_android_build_matches(self):
         verify_signer(
             "Verifies\nVerified using v2 scheme (APK Signature Scheme v2): true\n"

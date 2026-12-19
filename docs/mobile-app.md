@@ -16,7 +16,7 @@ và gap.
 | Nghe tiếp từ lịch sử | Đọc metadata hiện hành từ `/app/audio/<collection>/<uid>.json`, sinh bằng cùng `loadAudio` của website |
 | Màu và dấu silhouette Buddha | Registry `source/design-tokens.json` và `source/brand-mark.json` |
 | Mô hình văn bản web / app | `src/lib/canon/`; cùng UID, segment ID, layer, provenance và trạng thái biên tập |
-| Vị trí đọc, dấu trang, lịch sử nghe | SQLite trong ứng dụng trên thiết bị |
+| Vị trí đọc, dấu trang, lịch sử nghe và ghi chú riêng | SQLite trong ứng dụng trên thiết bị |
 | Phát khi khóa màn hình | `expo-audio`, độc lập với vòng đời reader native |
 
 Giao diện hỗ trợ tiếng Anh và tiếng Việt. Lần mở đầu, app chọn ngôn ngữ đầu tiên
@@ -176,8 +176,8 @@ không phải bảo đảm chỉ mất tối đa 5 giây tiến độ sau mọi 
 
 ### Phạm vi dữ liệu và quyền riêng tư
 
-- Tiến độ và dấu trang nằm trong vùng dữ liệu của app; không có tài khoản hoặc
-  đồng bộ tiến độ giữa các thiết bị.
+- Tiến độ, dấu trang và ghi chú nằm trong vùng dữ liệu của app; không có tài khoản
+  hoặc đồng bộ giữa các thiết bị. Ghi chú chỉ được chia sẻ khi người dùng tự xuất bản sao lưu.
 - Đóng và mở lại app vẫn giữ dữ liệu. Gỡ app hoặc xóa dữ liệu ứng dụng có thể làm
   mất lịch sử. Không coi sao lưu tự động của hệ điều hành là một cam kết khôi phục.
 - JSON kinh văn, mục lục và tìm kiếm nằm trong gói cài đặt rồi được lưu ở vùng dữ
@@ -198,12 +198,27 @@ không phải bảo đảm chỉ mất tối đa 5 giây tiến độ sau mọi 
   khi bản dựng website có cấu hình. Mã cài đặt nằm trong cơ sở dữ liệu tiến độ nên đi theo bản sao lưu
   của hệ điều hành; khôi phục sang máy khác có thể làm hai máy dùng chung một mã.
 
+### Chia sẻ và lời nhắc hằng ngày
+
+- Chia sẻ ứng dụng mở trang chọn liên kết App Store hoặc Google Play. Chia sẻ một
+  bài kinh hoặc bản audio chỉ gửi URL công khai của bài; bản audio kèm tên phiên
+  bản. Không gửi tiến độ, ghi chú hay dữ liệu cá nhân qua nút chia sẻ này.
+- Ghi chú vẫn riêng tư trên máy. Chỉ tệp sao lưu do người dùng chủ động xuất mới
+  có nội dung ghi chú.
+- Lời nhắc mặc định tắt. Khi bật, người đọc chọn một giờ địa phương (07:30, 12:30
+  hoặc 20:30); app lên lịch thông báo cục bộ, không dùng thông báo đẩy từ máy chủ
+  và không gửi dữ liệu ra mạng. Hệ điều hành giao thông báo theo cơ chế best-effort,
+  không phải báo thức chính xác.
+- Nội dung lời nhắc theo ngôn ngữ giao diện. Chạm vào lời nhắc mở bài nghe gần nhất;
+  nếu chưa có lịch sử nghe, app mở gợi ý đọc hôm nay. App không tự phát audio —
+  người đọc chọn nghe sau khi mở bài. Cài đặt lời nhắc không nằm trong bản sao lưu.
+
 ### Sao lưu thủ công
 
-App có thể xuất tiến độ và dấu trang thành tệp JSON qua bảng chia sẻ của hệ điều
-hành, rồi nhập lại từ tệp do người dùng chọn. Bản sao lưu chứa địa chỉ bài, tiêu
-đề, vị trí đọc/nghe và thời điểm lưu; không chứa kinh văn hoặc MP3. Người dùng
-chọn nơi giữ tệp và người nhận, không có dịch vụ upload tiến độ tự động.
+App có thể xuất tiến độ, dấu trang và ghi chú thành tệp JSON qua bảng chia sẻ của hệ
+điều hành, rồi nhập lại từ tệp do người dùng chọn. Bản sao lưu chứa địa chỉ bài, tiêu
+đề, vị trí đọc/nghe, nội dung ghi chú và thời điểm lưu; không chứa kinh văn hoặc MP3.
+Người dùng chọn nơi giữ tệp và người nhận; app không tải bản sao lưu lên dịch vụ.
 
 Trước khi xuất, app chụp segment đang đọc và ghi mốc nghe hiện tại. Nếu hệ điều
 hành dừng ứng dụng trước khi thao tác chụp hoàn tất, bản sao vẫn chứa vị trí gần
@@ -215,9 +230,9 @@ vị trí vừa nhập. Mở lại bài nạp tiến độ từ SQLite.
 
 Khi nhập, app kiểm tra định dạng, phiên bản và website của mọi bản ghi trước khi
 ghi. Bản ghi mới hơn được gộp trong một transaction; tệp lỗi không được nhập một
-phần. Một dấu trang đã bỏ có thể xuất hiện lại nếu nhập bản sao lưu cũ vẫn chứa
-nó: đây là khôi phục dữ liệu, không phải giao thức đồng bộ có lịch sử xóa. Xuất
-một bản mới trước khi đổi thiết bị hoặc gỡ app.
+phần. Dấu trang hoặc ghi chú đã xóa có thể xuất hiện lại nếu nhập bản sao lưu cũ còn
+chứa chúng: đây là khôi phục dữ liệu, không phải giao thức đồng bộ có lịch sử xóa.
+Xuất một bản mới trước khi đổi thiết bị hoặc gỡ app.
 
 ## Build app
 

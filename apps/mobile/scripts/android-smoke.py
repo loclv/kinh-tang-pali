@@ -92,21 +92,25 @@ LANGUAGE_COPY = {
         "no_progress": "No progress yet", "choose_sutta": "Choose a sutta", "settings_title": "Settings & backup",
         "daily_title": "Today's reading", "daily_subtitle": "Short sutta · offline",
         "language": "Language", "backup": "Backup", "offline_heading": "Offline", "export": "Export",
-        "import": "Import", "current_vi_online": "Current Vietnamese text is available on the website only; redistribution rights are not confirmed.",
+        "reminder": "Daily reminder", "reminder_toggle": "Enable daily reminder",
+        "reminder_choose_title": "Choose a quiet time", "reminder_evening": "Evening", "reminder_time": "8:30 PM", "reminder_at": "Every day · 8:30 PM",
+        "import": "Import", "current_vi_online": "Other Vietnamese text: web only; rights unconfirmed.",
         "english": "English", "vietnamese": "Tiếng Việt", "english_selected": "English interface selected",
         "vietnamese_selected": "Vietnamese interface selected", "close_settings": "Close settings",
         "library_title": "Five Nikāyas", "library_search": "Search all sutta text",
         "search_placeholder": "Search Pāli, English, or Vietnamese", "clear_search": "Clear search",
-        "middle_discourses": "Middle Discourses", "sutta_text": "SUTTA TEXT",
-        "sutta_title": "The Root of All Things", "reader_layer": "English", "english_content": "So I have heard.", "listen": "Listen",
+        "middle_discourses": "Middle Discourses", "sutta_text": "Sutta text",
+        "sutta_title": "The Root of All Things", "reader_layer": "English", "english_content": "So I have heard.", "listen": "Listen", "share_sutta": "Share this sutta",
         "next_track_title": "Heirs in the Teaching",
         "bookmarks": "Bookmarks", "recent": "Recent", "audio_header": "AUDIO", "play": "Play",
         "audio_mn2_title": "All the Defilements",
         "show_details_prefix": "Show details for", "hide_details_prefix": "Hide details for",
-        "listening": "LISTENING", "playback_position": "Playback position", "auto_next": "Auto-next",
+        "listening": "Now playing", "playback_position": "Playback position", "auto_next": "Auto-next",
         "auto_next_toggle": "Automatically play the next audio track", "pause": "Pause",
-        "queue_marker": "remaining ·", "playback_rate": "Playback speed 1.15×", "selected_rate": "Selected speed 1.15×",
+        "queue_marker": "Next:", "playback_rate": "Playback speed 1.15×",
         "continue_reading_prefix": "Continue reading",
+        "note_local": "On this device · in backups.", "note_placeholder": "Write a note…",
+        "share_note_page": "Share sutta page",
     },
     "vi": {
         "home_title": "Đọc", "home_tab": "Trang chủ", "settings": "Cài đặt và sao lưu", "open_library": "Mở thư viện",
@@ -114,21 +118,25 @@ LANGUAGE_COPY = {
         "no_progress": "Chưa có tiến độ", "choose_sutta": "Chọn bài", "settings_title": "Cài đặt & sao lưu",
         "daily_title": "Bài đọc hôm nay", "daily_subtitle": "Bài kinh ngắn · ngoại tuyến",
         "language": "Ngôn ngữ", "backup": "Sao lưu", "offline_heading": "Ngoại tuyến", "export": "Xuất",
-        "import": "Nhập", "current_vi_online": "Việt hiện hành chỉ trên website. Quyền đóng gói chưa xác nhận.",
+        "reminder": "Nhắc hằng ngày", "reminder_toggle": "Bật nhắc hằng ngày",
+        "reminder_choose_title": "Chọn giờ nhắc nhẹ nhàng", "reminder_evening": "Buổi tối", "reminder_time": "20:30", "reminder_at": "Mỗi ngày · 20:30",
+        "import": "Nhập", "current_vi_online": "Việt hiện hành: chỉ trên web (chưa rõ quyền phân phối).",
         "english": "English", "vietnamese": "Tiếng Việt", "english_selected": "Đã chọn giao diện tiếng Anh",
         "vietnamese_selected": "Đã chọn giao diện tiếng Việt", "close_settings": "Đóng cài đặt",
         "library_title": "Năm bộ Nikāya", "library_search": "Tìm trong toàn bộ kinh văn",
         "search_placeholder": "Tìm Pāli, English, Việt", "clear_search": "Xóa từ khóa", "middle_discourses": "Trung Bộ",
-        "sutta_text": "KINH VĂN",
-        "sutta_title": "Kinh Pháp Môn Căn Bản", "reader_layer": "Việt 2026", "listen": "Nghe",
+        "sutta_text": "Kinh văn",
+        "sutta_title": "Kinh Pháp Môn Căn Bản", "reader_layer": "Việt 2026", "listen": "Nghe", "share_sutta": "Chia sẻ bài kinh",
         "next_track_title": "Kinh Thừa Tự Pháp",
         "bookmarks": "Dấu trang", "recent": "Gần đây", "audio_header": "BẢN NGHE", "play": "Phát",
         "audio_mn2_title": "Kinh Tất Cả Các Lậu Hoặc",
         "show_details_prefix": "Xem thông tin", "hide_details_prefix": "Ẩn thông tin",
-        "listening": "ĐANG NGHE", "playback_position": "Vị trí phát", "auto_next": "Tự chuyển",
+        "listening": "Đang nghe", "playback_position": "Vị trí phát", "auto_next": "Tự chuyển",
         "auto_next_toggle": "Tự chuyển sang bài nghe kế tiếp", "pause": "Tạm dừng",
-        "queue_marker": "bài ·", "playback_rate": "Tốc độ 1.15×", "selected_rate": "Tốc độ đã chọn 1.15×",
+        "queue_marker": "Tiếp theo:", "playback_rate": "Tốc độ 1.15×",
         "continue_reading_prefix": "Đọc tiếp",
+        "note_local": "Lưu trên máy · trong bản sao lưu.", "note_placeholder": "Ghi chú…",
+        "share_note_page": "Chia sẻ trang kinh",
     },
 }
 
@@ -214,7 +222,7 @@ class Smoke:
             "status": "running",
             "checks": [],
             "emulator_recoveries": [],
-            "scope": "Offline read/search/bookmark checks, then online background audio auto-next from MN2 to MN3.",
+            "scope": "Offline read/search/bookmark/share checks" + (" only." if args.offline_only else ", then online background audio auto-next from MN2 to MN3."),
             "fresh_app_data_cleared": False,
         }
 
@@ -625,6 +633,9 @@ class Smoke:
             if cleared != b"Success":
                 raise SmokeFailure(f"Could not reset app data for a fresh offline launch: {cleared!r}")
             self.report["fresh_app_data_cleared"] = True
+        sdk = int(self.command("shell", "getprop", "ro.build.version.sdk").decode("utf-8", errors="replace").strip() or "0")
+        if sdk >= 33:
+            self.command("shell", "pm", "grant", self.args.package, "android.permission.POST_NOTIFICATIONS")
         first_launch = time.monotonic()
         self.launch("launch")
         home = self.wait_for(
@@ -638,7 +649,7 @@ class Smoke:
         if self.language == "en":
             recoveries = len(self.report["emulator_recoveries"])
             self.tap(home, self.copy("open_library"))
-            library = self.wait_for("01a-library-english-first", "Five Nikāyas", "The Root of All Things",
+            library = self.wait_for("01a-library-english-first", "Library", "Five Nikāyas", "The Root of All Things",
                                     interrupted_home_tap=recoveries, timeout=60)
             if find_label(library, self.args.package, "Kinh Pháp Môn Căn Bản") is not None:
                 raise SmokeFailure("The English first-launch library showed a Vietnamese sutta title.")
@@ -673,6 +684,21 @@ class Smoke:
         else:
             self.report["checks"].append({"name": "02-language-auto-vietnamese", "selected": "vi"})
         self.report["language_detection"]["language_after_explicit_selection"] = self.language
+        reminder_switch = self.copy("reminder_toggle")
+        reminder = find_label(settings, self.args.package, reminder_switch)
+        if reminder is None:
+            raise SmokeFailure("The optional daily reminder switch is missing from Settings.")
+        if reminder.get("checked") == "true":
+            raise SmokeFailure("Daily reminders must be off until the user opts in.")
+        self.tap(settings, reminder_switch)
+        settings = self.wait_for("02c-reminder-time-choices", self.copy("reminder_choose_title"), self.copy("reminder_evening"))
+        evening_label = f"{self.copy('reminder_evening')} {self.copy('reminder_time')}"
+        self.tap(settings, evening_label)
+        settings = self.wait_for("02d-reminder-enabled", self.copy("reminder_at"))
+        reminder = find_label(settings, self.args.package, reminder_switch)
+        if reminder is None or reminder.get("checked") != "true":
+            raise SmokeFailure("Selecting a daily reminder time did not enable the local reminder.")
+        self.report["daily_reminder"] = {"enabled": True, "time": self.copy("reminder_time"), "language": self.language}
         self.tap(settings, "Xuất bản sao lưu")
         settings = self.dismiss_external_surface(
             "02a-settings-after-export", "Cài đặt & sao lưu", "Sao lưu", external_name="02a-export-share",
@@ -794,7 +820,8 @@ class Smoke:
         self.wait_for("17-final-home", "Đọc", "Cài đặt và sao lưu")
         self.assert_alive()
         self.exercise_english_ui()
-        self.exercise_background_auto_next()
+        if not self.args.offline_only:
+            self.exercise_background_auto_next()
 
     def exercise_english_ui(self):
         home = self.dump()[0]
@@ -811,7 +838,7 @@ class Smoke:
         self.command("shell", "input", "swipe", "500", "1800", "500", "500", "350")
         self.wait_for(
             "17c-settings-content-rights-en", "Content & privacy",
-            "Current Vietnamese text is available on the website only; redistribution rights are not confirmed.",
+            self.copy("current_vi_online"),
         )
         self.tap(settings, "Close settings")
         home = self.wait_for(
@@ -819,13 +846,18 @@ class Smoke:
             "offline", "Audio · internet required", "Choose a sutta", "Today's reading",
         )
         self.tap(home, "Open library")
-        library = self.wait_for("17e-library-en", "Five Nikāyas", "Search all sutta text", "The Root of All Things")
+        library = self.wait_for("17e-library-en", "Library", "Five Nikāyas", "Search all sutta text", "The Root of All Things")
         if find_label(library, self.args.package, "Kinh Pháp Môn Căn Bản") is not None:
             raise SmokeFailure("The English library showed a Vietnamese sutta title after changing language.")
         self.tap(library, "Middle Discourses")
         library = self.wait_for_selected("17f-library-middle-discourses-en", "Middle Discourses")
         self.tap(library, "The Root of All Things")
         reader = self.wait_for("17g-reader-en", "The Root of All Things", "Passage mn1:")
+        self.tap(reader, self.copy("share_sutta"))
+        reader = self.dismiss_external_surface(
+            "17g1-reader-after-share", "The Root of All Things",
+            external_name="sutta-share-sheet", timeout=20,
+        )
         if find_label(reader, self.args.package, "Kinh Pháp Môn Căn Bản") is not None:
             raise SmokeFailure("The English reader showed a Vietnamese sutta title after changing language.")
         if find_label(reader, self.args.package, "Vietnamese 2026 · Published") is not None:
@@ -840,10 +872,51 @@ class Smoke:
             "Decrease text size", "Increase text size", "Listen",
         )
         self.wait_for_selected("17h-english-layer-selected", "English")
+        self.tap(reader, "Add a note")
+        note = self.wait_for(
+            "17h1-note-editor", "Note on The Root of All Things",
+            self.copy("note_local"), self.copy("note_placeholder"), "Save note", self.copy("share_note_page"),
+        )
+        self.tap(note, self.copy("share_note_page"))
+        note = self.dismiss_external_surface(
+            "17h1-note-editor-after-share", "Note on The Root of All Things",
+            external_name="sutta-share-sheet", timeout=20,
+        )
+        self.tap(note, self.copy("note_placeholder"))
+        self.command("shell", "input", "text", "Mindful%smoments")
+        self.command("shell", "input", "keyevent", "KEYCODE_BACK")
+        note = self.wait_for("17h1-note-draft", "Mindful moments", "Save note")
+        self.tap(note, "Close")
+        confirmation = self.wait_for(
+            "17h1-note-discard-confirmation", "Discard this draft?",
+            "Your unsaved note changes will be lost.", "Cancel", "Discard",
+        )
+        self.tap(confirmation, "Cancel")
+        note = self.wait_for("17h1-note-draft-restored", "Mindful moments", "Save note")
+        self.tap(note, "Save note")
+        reader = self.wait_for("17h2-note-saved", "The Root of All Things", "Edit note")
         self.tap(reader, "Back")
         library = self.wait_for("17i-library-after-reader-en", "Five Nikāyas", "Saved")
         self.tap(library, "Saved")
-        saved = self.wait_for("17j-saved-en", "Saved", "Bookmarks", "Recent")
+        saved = self.wait_for("17j-saved-en", "Saved", "Bookmarks", "Recent", "Notes")
+        self.tap(saved, "Notes")
+        saved = self.wait_for("17j1-notes-list", "Saved", "Notes", "The Root of All Things", "Mindful moments")
+        self.tap(saved, "Open note for The Root of All Things")
+        reader = self.wait_for("17j2-note-reopened", "The Root of All Things", "Edit note")
+        self.tap(reader, "Edit note")
+        note = self.wait_for("17j3-note-edit", "Note on The Root of All Things", "Mindful moments", "Delete note")
+        self.tap(note, "Delete note")
+        confirmation = self.wait_for(
+            "17j4-note-delete-confirmation", "Delete this note?",
+            "This note will be removed from this device.", "Cancel", "Delete note",
+        )
+        self.tap(confirmation, "Delete note")
+        self.wait_for("17j5-note-deleted", "The Root of All Things", "Add a note")
+        reader = self.dump()[0]
+        self.tap(reader, "Back")
+        library = self.wait_for("17j6-library-after-note-test", "Five Nikāyas", "Saved")
+        self.tap(library, "Saved")
+        saved = self.wait_for("17j7-saved-after-note-test", "Saved", "Bookmarks", "Recent", "Notes")
         self.tap(saved, "Home")
         self.wait_for("17k-home-before-en-restart", "Read", "Settings and backup")
         self.launch("17-language-relaunch")
@@ -880,12 +953,17 @@ class Smoke:
             raise SmokeFailure("No visible audio version exposes its information control.")
         label = version_button.get("content-desc", "")
         version_label = label.removeprefix(f"{self.copy('play')} ")
+        if self.language == 'en' and version_label != 'Vietnamese 2026':
+            raise SmokeFailure(f"English audio list showed untranslated version label: {version_label!r}")
         info_label = f"{self.copy('show_details_prefix')} {version_label}"
         expanded_info_label = f"{self.copy('hide_details_prefix')} {version_label}"
         if find_label(choices, self.args.package, info_label) is None:
             raise SmokeFailure("Audio version details control is missing.")
         self.tap_observed(choices, info_label)
         choices = self.wait_for("21a-audio-version-details", expanded_info_label)
+        if self.language == 'en' and find_label(choices, self.args.package,
+                'Reuses the standard Vietnamese audio and starts at the sutta text.') is None:
+            raise SmokeFailure("English audio details were not localized.")
         self.tap_observed(choices, expanded_info_label)
         choices = self.wait_for("21b-audio-version-details-closed", info_label)
         self.tap_observed(choices, label)
@@ -898,6 +976,11 @@ class Smoke:
             "22-player-mn2-paused", f"MN2 · {self.copy('sutta_text')}",
             self.copy("playback_position"), self.copy("auto_next"), self.copy("play"), timeout=20
         )
+        if self.language == 'en':
+            if find_label(player, self.args.package, 'Kinh văn Việt 2026') is not None:
+                raise SmokeFailure("English player showed an untranslated Vietnamese audio label.")
+            if find_label(player, self.args.package, 'Vietnamese 2026') is None:
+                raise SmokeFailure("English player is missing the translated audio version label.")
         show_details = "Show audio details" if self.language == "en" else "Xem thông tin bản nghe"
         hide_details = "Hide audio details" if self.language == "en" else "Ẩn thông tin bản nghe"
         if find_label(player, self.args.package, show_details) is not None:
@@ -928,7 +1011,11 @@ class Smoke:
         if rate is None:
             raise SmokeFailure("Playback speed controls are missing.")
         self.tap_observed(player, self.copy("playback_rate"))
-        player = self.wait_for("22a-player-rate-selected", self.copy("selected_rate"))
+        player = self.wait_for("22a-player-rate-selected", self.copy("playback_rate"))
+        selected_rate = find_label(player, self.args.package, self.copy("playback_rate"))
+        if selected_rate is None or selected_rate.get("selected") != "true":
+            raise SmokeFailure("The selected playback speed is not exposed to accessibility services.")
+        self.report["selected_playback_rate"] = 1.15
         previous = "previous audio track" if self.language == "en" else "bài nghe trước"
         next_track = "next audio track" if self.language == "en" else "bài nghe kế tiếp"
         if not any(previous in normalized(node.get("content-desc", "")) for node in native_nodes(player, self.args.package)):
@@ -1016,6 +1103,7 @@ def main() -> int:
     parser.add_argument("--serial", help="ADB device serial; defaults to ANDROID_SERIAL or the only ready device")
     parser.add_argument("--adb", default="adb", help="ADB executable")
     parser.add_argument("--clear-app-data", action="store_true", help="Clear only the preview app's data before first launch")
+    parser.add_argument("--offline-only", action="store_true", help="Run offline screen, language, and share checks without streaming audio")
     parser.add_argument("--timeout", type=int, default=600, help="Overall interaction timeout in seconds (30–900); final diagnostics add at most about 45s")
     args = parser.parse_args()
     if not 30 <= args.timeout <= 900:

@@ -3,7 +3,7 @@
   "compilerOptions": {
     "strict": true,
     "resolveJsonModule": true,
-    "types": ["react", "react-native", "node"]
+    "types": ["react", "react-native", "node", "jest"]
   },
   "include": ["**/*.ts", "**/*.tsx"],
   "exclude": ["node_modules", "dist", "ios", "android"]

@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { colors, fonts } from './theme';
 import { numberLocale } from './localization';
@@ -14,7 +14,7 @@ export function IconButton({ icon, label, onPress, disabled, selected }: {
 }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label}
     accessibilityState={{ disabled: Boolean(disabled), selected: Boolean(selected) }}
-    disabled={disabled} onPress={onPress} style={({ pressed }) => [ui.iconButton, pressed && ui.pressed]}>
+    disabled={disabled} onPress={onPress} style={({ pressed }) => pressFeedback(ui.iconButton, pressed)}>
     <Icon name={icon} color={disabled ? colors.border : colors.accent} />
   </Pressable>;
 }
@@ -22,13 +22,15 @@ export function Button({ children, onPress, icon, secondary = false, disabled = 
   children: string; onPress: () => void; icon?: IconName; secondary?: boolean; disabled?: boolean; accessibilityLabel?: string;
 }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? children} accessibilityState={{ disabled }} disabled={disabled}
-    onPress={onPress} style={({ pressed }) => [ui.button, secondary && ui.secondary, pressed && ui.pressed]}>
+    onPress={onPress} style={({ pressed }) => pressFeedback([ui.button, secondary && ui.secondary], pressed)}>
     {icon && <Icon name={icon} color={secondary ? colors.accent : colors.onAccent} size={20} />}
     <Text style={[ui.buttonText, secondary && { color: colors.accent }]}>{children}</Text>
   </Pressable>;
 }
-export function Section({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
-  return <View style={ui.section}><View style={ui.sectionHeading}><Text accessibilityRole="header" style={ui.sectionTitle}>{title}</Text>{action}</View>{children}</View>;
+export function Section({ title, children, action, icon }: { title: string; children: ReactNode; action?: ReactNode; icon?: IconName }) {
+  return <View style={ui.section}><View style={ui.sectionHeading}>
+    <View style={ui.sectionTitleGroup}>{icon && <Icon name={icon} size={18} />}<Text accessibilityRole="header" style={ui.sectionTitle}>{title}</Text></View>{action}
+  </View>{children}</View>;
 }
 
 export function InfoRow({ icon, children }: { icon: IconName; children: ReactNode }) {
@@ -65,6 +67,7 @@ export const ui = StyleSheet.create({
   small: { fontSize: 13, lineHeight: 20, color: colors.muted },
   section: { gap: 12 },
   sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  sectionTitleGroup: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   sectionTitle: { fontFamily: fonts.serif, fontSize: 21, lineHeight: 30, color: colors.ink },
   button: { backgroundColor: colors.accent, minHeight: 48, paddingVertical: 12, paddingHorizontal: 18, borderRadius: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   secondary: { backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.line },
@@ -83,3 +86,8 @@ export const ui = StyleSheet.create({
   warningText: { color: colors.warning, fontSize: 14, lineHeight: 22 },
   divider: { borderBottomColor: colors.line, borderBottomWidth: 1 },
 });
+
+/** Shared visible tap feedback for the app's native controls. */
+export function pressFeedback(base: StyleProp<ViewStyle>, pressed: boolean): StyleProp<ViewStyle> {
+  return pressed ? [base, ui.pressed] : base;
+}
