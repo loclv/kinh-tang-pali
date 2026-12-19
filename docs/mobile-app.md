@@ -185,18 +185,42 @@ không phải bảo đảm chỉ mất tối đa 5 giây tiến độ sau mọi 
 - Không đóng gói lớp tham khảo có license `NOASSERTION`; `vietnamese-current` vì
   vậy không có trong reader ngoại tuyến. Legacy HTML không phải JSON store layer.
 - MP3 và ảnh minh họa không nằm trong gói. Audio cần mạng; reader ngoại tuyến
-  không tải website hay gửi analytics.
+  không tải website và không dùng Google Analytics. Dữ liệu duy nhất app tự gửi ra ngoài
+  là thống kê sử dụng ẩn danh bên dưới (mặc định bật, tắt được); khi không có mạng
+  các sự kiện nằm trong hàng đợi trên máy và gửi sau.
 - App không xin quyền microphone. Nó chỉ phát audio hiện có.
-- Thống kê sử dụng ẩn danh là tùy chọn và mặc định tắt; công tắc nằm ở Cài đặt của app
-  (`apps/mobile/src/telemetry*.ts`, dùng chung `src/lib/telemetry/`). Chỉ bản dựng có
-  `EXPO_PUBLIC_TELEMETRY_ENDPOINT` và `EXPO_PUBLIC_TELEMETRY_KEY` (đặt trong biến môi trường
-  EAS; đây là khóa client công khai, không phải secret của dịch vụ) mới hiện công tắc. Mã hóa
-  AES-GCM dùng `@noble/ciphers` vì Hermes không có WebCrypto; số ngẫu nhiên lấy từ `expo-crypto`
-  (module native, cần dựng lại binary). Chưa thử trên thiết bị thật. Khi cập nhật form
-  App Privacy / Data safety, khai báo mã cài đặt ngẫu nhiên và sự kiện tương tác sản phẩm.
-  Cấu hình website (`PUBLIC_TELEMETRY_*`) và app cùng lúc: trang quyền riêng tư chỉ có phần mô tả
-  khi bản dựng website có cấu hình. Mã cài đặt nằm trong cơ sở dữ liệu tiến độ nên đi theo bản sao lưu
-  của hệ điều hành; khôi phục sang máy khác có thể làm hai máy dùng chung một mã.
+- Thống kê sử dụng ẩn danh **mặc định bật**, có công tắc tắt (quyết định của chủ dự án
+  ngày 2026-12-19, xem [telemetry-default-on-decision-2026-12-19.md](telemetry-default-on-decision-2026-12-19.md)).
+  Bản dựng có cấu hình bắt đầu gửi từ lần mở đầu tiên, không hỏi trước; công tắc
+  "Chia sẻ thống kê sử dụng ẩn danh" nằm ở Cài đặt của app (`apps/mobile/src/telemetry*.ts`,
+  dùng chung `src/lib/telemetry/`). Tắt sẽ xóa mã cài đặt và hàng đợi chưa gửi, rồi giữ
+  trạng thái tắt qua các lần mở app. Bản dựng không có cấu hình không gửi gì và không hiện công tắc.
+  App chỉ gửi vòng đời phiên và hai sự kiện `feature_used` (`audio_play`, `search`); không gửi
+  nội dung bạn đọc hay tìm, địa chỉ trang, mã bài kinh hay tên bản audio.
+- Cấu hình nằm ở biến môi trường lúc dựng, không commit: `EXPO_PUBLIC_TELEMETRY_ENDPOINT`
+  (URL gốc HTTPS, ví dụ `https://telemetry.runlumi.app`), `EXPO_PUBLIC_TELEMETRY_KEY`
+  (base64url của khóa 32 byte, đúng 43 ký tự) và `EXPO_PUBLIC_TELEMETRY_KID` (mặc định `v1`).
+  Đây là khóa client công khai, chỉ dùng để mã hóa sự kiện, không phải secret của dịch vụ.
+  Bản EAS đọc chúng từ biến môi trường EAS (môi trường `production` và `preview`, tạo bằng
+  `eas env:create`, không in giá trị); bản dựng local đọc từ shell chạy `expo prebuild` hoặc
+  bước đóng gói Gradle/Xcode. Workflow `mobile-preview.yml` cố ý không nhận chúng: bài smoke
+  trên emulator sẽ tạo sự kiện thật cho mỗi lần chạy CI.
+- App báo cáo dưới app id `io.github.streamentry.kinhtangpali` và môi trường `production`;
+  bản preview (`.preview`) báo `staging`, bản dev client báo `development`. Website báo dưới
+  app id riêng `io.github.streamentry.kinhtangpali.web`, môi trường `production`.
+- Mã hóa AES-GCM dùng `@noble/ciphers` vì Hermes không có WebCrypto; số ngẫu nhiên lấy từ
+  `expo-crypto` (module native, **cần dựng lại binary**: gói JS chạy trên binary cũ không có
+  module này vẫn mở được nhưng không gửi gì). Chưa thử trên thiết bị thật. Mã cài đặt nằm trong
+  cơ sở dữ liệu tiến độ nên đi theo bản sao lưu của hệ điều hành; khôi phục sang máy khác có thể
+  làm hai máy dùng chung một mã.
+- Khai báo cửa hàng phải khớp trang quyền riêng tư. Apple App Privacy: "Data Not Linked to You":
+  Usage Data (Product Interaction) và Identifiers (Device ID); không dùng để theo dõi. Google Play
+  Data safety: App activity (App interactions) và Device or other IDs; có thu thập, không chia sẻ,
+  mã hóa khi truyền. `app.config.ts` có `ios.privacyManifests` tương ứng. Form App Privacy và
+  Data safety làm tay trong App Store Connect / Play Console.
+- Cấu hình website (`PUBLIC_TELEMETRY_*`, từ secret `TELEMETRY_*` trong GitHub Actions) và app
+  cùng lúc: trang quyền riêng tư chỉ có phần mô tả khi bản dựng website có cấu hình, và chỉ bản
+  dựng website có cấu hình mới gửi.
 
 ### Chia sẻ và lời nhắc hằng ngày
 

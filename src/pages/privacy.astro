@@ -6,9 +6,13 @@
  * store privacy forms ("App Privacy", "Data safety") must say the same thing as this page.
  * Facts here are checked against the code, not assumed:
  * - Google Analytics 4 is loaded by `src/layouts/Base.astro` on every page, including in the app.
- * - Opt-in usage statistics (`src/lib/telemetry/`) are off by default and exist only when the build is configured.
- *   When they are on, the app also reports them, so the store privacy forms (Apple "App Privacy", Google "Data safety")
- *   must list the random install id and product-interaction events for those builds.
+ * - Anonymous usage statistics (`src/lib/telemetry/`) are ON by default, with an off switch (owner decision of
+ *   2026-12-19, docs/telemetry-default-on-decision-2026-12-19.md), and exist only when the build is configured.
+ *   The app reports them too, so the store privacy forms must say so for those builds:
+ *   Apple "App Privacy": Data Not Linked to You: Usage Data (Product Interaction), Identifiers (Device ID);
+ *   Google Play "Data safety": App activity (App interactions), Device or other IDs; collected, not shared,
+ *   encrypted in transit. `apps/mobile/app.config.ts` carries the matching `ios.privacyManifests`.
+ * - The usage-statistics switch does not control Google Analytics, which has its own section below.
  * - Fonts and search index are self-hosted; audio MP3s come from Cloudflare R2.
  * - The app keeps progress in on-device SQLite (`apps/mobile/src/storage.ts`) with no account
  *   or upload; backups are files the reader exports themself (`docs/mobile-app.md`).
@@ -19,10 +23,11 @@ import TelemetryConsent from '../components/TelemetryConsent.astro';
 import { pageTitle } from '../lib/seo';
 import { siteTelemetryConfig } from '../lib/telemetry/site';
 
-// The usage-statistics section exists only in site builds that carry a telemetry configuration (PUBLIC_TELEMETRY_*).
-// Configure the site and the app (EXPO_PUBLIC_TELEMETRY_*) together, or the app would send without this disclosure.
+// The usage-statistics section exists only in site builds that carry a telemetry configuration (PUBLIC_TELEMETRY_*),
+// and those are the only site builds that send. Configure the site and the app (EXPO_PUBLIC_TELEMETRY_*) together,
+// or the app would send without this disclosure.
 const telemetry = siteTelemetryConfig !== null;
-const updated = telemetry ? '2026-12-14' : '2026-12-02';
+const updated = '2026-12-19';
 const contact = 'tostreamentry@gmail.com';
 ---
 <Base title={pageTitle('Quyền riêng tư')} description="Website và ứng dụng Kinh Tạng Pāli thu thập dữ liệu gì, lưu ở đâu và bạn kiểm soát thế nào. Privacy policy in English.">
@@ -31,22 +36,25 @@ const contact = 'tostreamentry@gmail.com';
     <h1>Quyền riêng tư</h1>
     <p class="lede">
       Website và ứng dụng Kinh Tạng Pāli (iOS, Android) không có tài khoản, không bán dữ liệu
-      và không hiển thị quảng cáo. Trang này nói rõ phần dữ liệu ít ỏi được xử lý. Cập nhật
-      ngày <time datetime={updated}>{updated}</time>.
+      và không hiển thị quảng cáo. {telemetry
+        ? 'Website dùng Google Analytics, và cả website lẫn ứng dụng gửi thống kê sử dụng ẩn danh đến máy chủ riêng của dự án; thống kê ẩn danh này mặc định bật và bạn tắt được. '
+        : 'Website dùng Google Analytics. '}Vị trí đọc, dấu trang, ghi chú và lịch sử nghe chỉ nằm trên thiết bị của bạn.
+      Trang này nói rõ phần dữ liệu ít ỏi được xử lý. Cập nhật ngày <time datetime={updated}>{updated}</time>.
     </p>
 
     <section class="section-heading" aria-labelledby="privacy-device">
-      <h2 id="privacy-device">Dữ liệu chỉ nằm trên thiết bị của bạn</h2>
+      <h2 id="privacy-device">Tiến độ đọc và nghe nằm trên thiết bị của bạn</h2>
     </section>
     <p>
       Ứng dụng lưu vị trí đọc, dấu trang và lịch sử nghe trong bộ nhớ riêng của app trên máy.
-      Dữ liệu này không được gửi đến máy chủ nào. Website lưu cỡ chữ và lựa chọn nghe (bản audio, tự chuyển bài) trong trình duyệt.
+      Những dữ liệu này không được gửi đến máy chủ nào{telemetry ? ', kể cả máy chủ thống kê mô tả bên dưới' : ''}. Website lưu cỡ chữ và lựa chọn nghe (bản audio, tự chuyển bài) trong trình duyệt.
       Gỡ ứng dụng hoặc xóa dữ liệu trình duyệt sẽ xóa các dữ liệu đó.
     </p>
     <p>
       Khi bạn chủ động sao lưu, ứng dụng tạo một tệp JSON (địa chỉ bài, tiêu đề, vị trí, thời
       điểm) và bạn tự chọn nơi lưu hoặc người nhận qua bảng chia sẻ của hệ điều hành.
-      Ứng dụng không xin quyền micro, vị trí, danh bạ hay ảnh, và không gửi thông báo.
+      Ứng dụng không xin quyền micro, vị trí, danh bạ hay ảnh, và không dùng thông báo đẩy từ máy chủ.
+      Lời nhắc hằng ngày là tùy chọn, mặc định tắt, và là thông báo cục bộ do chính máy bạn lên lịch.
     </p>
 
     <section class="section-heading" aria-labelledby="privacy-analytics">
@@ -58,27 +66,32 @@ const contact = 'tostreamentry@gmail.com';
       một mã định danh ngẫu nhiên lưu trong cookie. Chúng tôi chỉ dùng số liệu tổng hợp để biết
       bài nào được đọc và trang nào cần sửa; không gắn với danh tính, không dùng cho quảng cáo.
       Google xử lý dữ liệu theo <a href="https://policies.google.com/privacy" rel="noopener noreferrer">chính sách của Google</a>.
+      Google Analytics vẫn được tải trên các trang của website và không có công tắc nào của chúng tôi điều khiển nó,
+      kể cả công tắc thống kê sử dụng ẩn danh bên dưới và tín hiệu Do Not Track hoặc Global Privacy Control.
       Bạn có thể chặn bằng trình chặn theo dõi của trình duyệt.
     </p>
 
     {telemetry && <>
       <section class="section-heading" aria-labelledby="privacy-usage">
-        <h2 id="privacy-usage">Thống kê sử dụng ẩn danh (tùy chọn, mặc định tắt)</h2>
+        <h2 id="privacy-usage">Thống kê sử dụng ẩn danh (mặc định bật, bạn tắt được)</h2>
       </section>
       <p>
-        Chỉ khi bạn bật, website (công tắc bên dưới) và ứng dụng (công tắc riêng trong Cài đặt của ứng dụng) gửi một số sự kiện đã mã hóa đến máy chủ thống kê riêng của dự án
-        (chạy trên Cloudflare Workers, không phải Google). Mỗi sự kiện gồm: mã cài đặt ngẫu nhiên do thiết bị tạo, mã
-        phiên ngẫu nhiên, loại sự kiện (lần mở đầu tiên, bắt đầu và kết thúc phiên kèm thời lượng, ngày có hoạt động,
-        đã tìm kiếm trên website, đã phát audio, và một sự kiện đếm số sự kiện bị mất khi hàng đợi đầy), thời điểm theo giờ UTC, ngôn ngữ, cỡ màn hình theo ba nhóm và, trong ứng
-        dụng, phiên bản ứng dụng, phiên bản hệ điều hành và loại thiết bị (điện thoại hay máy tính bảng).
-        Không gửi nội dung bạn đọc, từ khóa tìm kiếm, địa chỉ trang, mã bài kinh, tên bản audio, tên thiết bị, mã quảng
-        cáo hay mã phần cứng.
+        Website (từ lần xem trang đầu tiên) và ứng dụng (từ lần mở đầu tiên) gửi một số sự kiện đã mã hóa đến máy chủ thống kê riêng của dự án
+        (chạy trên Cloudflare Workers, không phải Google), để biết có bao nhiêu người dùng, dùng bao lâu và tính năng nào được dùng.
+        Thống kê này không gắn với danh tính của bạn và không dùng để theo dõi bạn. Mặc định nó bật, không hỏi trước; bạn tắt bằng công tắc
+        bên dưới (website) hoặc mục “Chia sẻ thống kê sử dụng ẩn danh” trong Cài đặt của ứng dụng. Mỗi sự kiện gồm: mã cài đặt ngẫu nhiên do thiết bị tạo
+        (không phải mã quảng cáo hay mã phần cứng), mã phiên ngẫu nhiên, loại sự kiện (lần mở đầu tiên, bắt đầu và kết thúc phiên kèm thời lượng,
+        ngày có hoạt động, đã dùng tìm kiếm, đã phát audio (chỉ ghi nhận việc có tìm hay có phát, trên website và trong ứng dụng),
+        và một sự kiện đếm số sự kiện bị mất khi hàng đợi đầy), thời điểm theo giờ UTC, ngôn ngữ, loại nền tảng (web, iOS hoặc Android),
+        tên và môi trường của ứng dụng hay website, phiên bản của thư viện thống kê, cỡ màn hình theo ba nhóm và, trong ứng dụng,
+        phiên bản ứng dụng, phiên bản hệ điều hành và loại thiết bị (điện thoại hay máy tính bảng). Không gửi nội dung bạn đọc, từ khóa tìm kiếm, địa chỉ trang, mã bài kinh, tên bản audio, vị trí đọc,
+        dấu trang, ghi chú, tên thiết bị, mã quảng cáo hay mã phần cứng.
       </p>
       <p>
         Máy chủ không lưu địa chỉ IP hay user agent dạng thô; chỉ giữ quốc gia ước lượng từ yêu cầu. Sự kiện thô được giữ
         khoảng 90 ngày, ngày có hoạt động khoảng 120 ngày. Tắt công tắc sẽ xóa ngay mã cài đặt và các sự kiện chưa gửi
-        trên thiết bị và dừng việc gửi. Vì mã đó không còn, chúng tôi không thể nhận ra dữ liệu đã gửi là của bạn để xóa
-        riêng; dữ liệu ấy tự hết hạn. Nếu trình duyệt gửi Do Not Track hoặc Global Privacy Control, thống kê này luôn tắt.
+        trên thiết bị, dừng việc gửi và giữ trạng thái tắt cho đến khi bạn tự bật lại. Vì mã đó không còn, chúng tôi không thể nhận ra dữ liệu đã gửi là của bạn để xóa
+        riêng; dữ liệu ấy tự hết hạn. Nếu trình duyệt gửi Do Not Track hoặc Global Privacy Control, thống kê này luôn tắt trên website.
         Công tắc này không điều khiển Google Analytics ở mục trên.
       </p>
       <TelemetryConsent lang="vi" />
@@ -108,14 +121,18 @@ const contact = 'tostreamentry@gmail.com';
     <div lang="en">
       <p>
         The Kinh Tạng Pāli website and its iOS / Android app (“Pali Canon” on English devices) have
-        no accounts, sell no data and show no ads. Last updated <time datetime={updated}>{updated}</time>.
+        no accounts, sell no data and show no ads. {telemetry
+          ? 'The website uses Google Analytics, and both the website and the app send anonymous usage statistics to the project’s own server; those statistics are on by default and you can turn them off. '
+          : 'The website uses Google Analytics. '}Reading positions, bookmarks, notes and listening history stay on your device.
+        Last updated <time datetime={updated}>{updated}</time>.
       </p>
       <p>
-        <strong>On your device only.</strong> The app stores reading positions, bookmarks and listening
-        history in its private on-device storage; none of it is sent to any server. The website keeps
+        <strong>Your progress stays on your device.</strong> The app stores reading positions, bookmarks and listening
+        history in its private on-device storage; none of it is sent to any server{telemetry ? ', including the statistics server described below' : ''}. The website keeps
         your text size and listening choices (audio version, auto-advance) in your browser. Uninstalling the app or clearing browser data removes it.
         A backup is a JSON file you export yourself and share wherever you choose. The app requests no
-        microphone, location, contacts or photo access and sends no notifications.
+        microphone, location, contacts or photo access and uses no server push notifications. The daily reminder is
+        optional, off by default, and is a local notification scheduled by your own device.
       </p>
       <p>
         <strong>Analytics.</strong> Every page, including inside the app, uses Google Analytics to count
@@ -124,21 +141,28 @@ const contact = 'tostreamentry@gmail.com';
         figures to see which texts are read and what needs fixing; they are not linked to your identity
         or used for advertising. Google processes this data under
         <a href="https://policies.google.com/privacy" rel="noopener noreferrer">its privacy policy</a>.
+        Google Analytics still loads on the website’s pages and none of our switches control it, including the
+        usage-statistics switch below and the browser’s Do Not Track or Global Privacy Control signal. A tracker
+        blocker in your browser can block it.
       </p>
       {telemetry && <>
         <p>
-          <strong>Anonymous usage statistics (optional, off by default).</strong> Only if you turn it on (the switch below for the website, and a separate switch in the app’s Settings), the
-          website and the app send a few encrypted events to the project’s own statistics server (running on Cloudflare
-          Workers, not Google). Each event has a random install id made on your device, a random session id, the kind of
-          event (first open, session start and end with its length, day of activity, searched on the website, played audio, and a count of events lost when the queue is full),
-          a UTC time, your language, a three-way screen size and, in the app, the app version, the operating system
-          version and the device type (phone or tablet). It never includes what you read, search terms, page addresses,
-          passage ids, audio titles, device names, advertising ids or hardware ids. The server does not store IP addresses or raw user agents; it keeps only an
-          approximate country taken from the request. Raw events are kept for about 90 days and activity days for about
-          120. Turning it off immediately deletes the install id and unsent events on your device and stops sending;
-          because that id is gone we cannot recognize the data already sent as yours, so it simply expires. If your
-          browser sends Do Not Track or Global Privacy Control, these statistics stay off. This switch does not control
-          Google Analytics, described above.
+          <strong>Anonymous usage statistics (on by default, you can turn them off).</strong> The website (from the first page you view)
+          and the app (from the first launch) send a few encrypted events to the project’s own statistics server (running on
+          Cloudflare Workers, not Google), so we can see how many people use them, for how long and which features. The statistics
+          are not linked to your identity and are not used to track you. They are on by default, with no prompt; turn them off with
+          the switch below (website) or “Share anonymous usage statistics” in the app’s Settings. Each event has a random install id
+          made on your device (not an advertising or hardware id), a random session id, the kind of event (first open, session start
+          and end with its length, day of activity, used search, played audio (only the fact that you searched or played, on the website
+          and in the app), and a count of events lost when the queue is full), a UTC time, your language, the platform (web, iOS or
+          Android), the name and environment of the app or website, the version of the statistics library, a three-way screen size and,
+          in the app, the app version, the operating system version and the device type (phone or tablet). It never includes what you read, search terms, page addresses, passage ids, audio
+          titles, reading positions, bookmarks, notes, device names, advertising ids or hardware ids. The server does not store IP
+          addresses or raw user agents; it keeps only an approximate country taken from the request. Raw events are kept for about
+          90 days and activity days for about 120. Turning it off immediately deletes the install id and unsent events on your
+          device, stops sending, and keeps it off until you turn it on again; because that id is gone we cannot recognize the data
+          already sent as yours, so it simply expires. If your browser sends Do Not Track or Global Privacy Control, these
+          statistics stay off on the website. This switch does not control Google Analytics, described above.
         </p>
         <TelemetryConsent lang="en" />
       </>}

@@ -36,7 +36,9 @@
         "",
         "Minh bạch nguồn: Pāli theo ấn bản Mahāsaṅgīti của SuttaCentral; English do Bhikkhu Sujato dịch; bản Việt 2026 do dự án biên soạn với hỗ trợ AI. Website ghi công Hòa thượng Thích Minh Châu và Bhikkhu Indacanda cho các bản tham khảo không nằm trong gói ngoại tuyến vì chưa xác nhận điều khoản tái phân phối.",
         "",
-        "Không tài khoản, không quảng cáo, không mua trong ứng dụng. Kinh văn và tìm kiếm nằm trên thiết bị; audio phát trực tuyến. Ảnh minh họa không nằm trong gói ngoại tuyến."
+        "Không tài khoản, không quảng cáo, không mua trong ứng dụng. Kinh văn và tìm kiếm nằm trên thiết bị; audio phát trực tuyến. Ảnh minh họa không nằm trong gói ngoại tuyến.",
+        "",
+        "Quyền riêng tư: ứng dụng gửi thống kê sử dụng ẩn danh (lần mở app, thời lượng phiên, số lần tìm kiếm và phát audio) đến máy chủ riêng của dự án. Không gắn với bạn, không dùng để theo dõi, không gửi nội dung bạn đọc hay tìm. Mặc định bật; tắt tại Cài đặt, mục Chia sẻ thống kê sử dụng ẩn danh. Vị trí đọc, dấu trang và ghi chú chỉ nằm trên máy bạn."
       ]
     },
     "en": {
@@ -60,7 +62,9 @@
         "Sources: the Pāli follows SuttaCentral's Mahāsaṅgīti edition; English is translated by Bhikkhu Sujato; the new Vietnamese translation is edited with AI support. Each sutta shows its editorial status and quality review.",
         "References by Thích Minh Châu and Bhikkhu Indacanda stay on the website; redistribution terms are not asserted for the offline app.",
         "",
-        "No account, no ads, no in-app purchases. Texts and search work offline. Audio streams and needs internet. Illustrations are not included in the offline library."
+        "No account, no ads, no in-app purchases. Texts and search work offline. Audio streams and needs internet. Illustrations are not included in the offline library.",
+        "",
+        "Privacy: the app sends anonymous usage statistics (app opens, session length, and counts of searches and audio plays) to the project's own server. They are not linked to you, not used for tracking, and never include what you read or search. On by default; turn them off in Settings under Share anonymous usage statistics. Reading positions, bookmarks and notes stay on your device."
       ]
     }
   }

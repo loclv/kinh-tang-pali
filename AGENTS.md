@@ -25,6 +25,29 @@ như ma trận trong `DESIGN.md`; không coi build pass là bằng chứng giao 
 - Không dùng TinyFish cho repository này.
 - Dùng API chính thức cho các thao tác phát hành mà API hỗ trợ. Nếu một bước như reset upload key chỉ có trên Play Console, thực hiện bằng browser tích hợp; nếu browser đó không khả dụng hoặc không thể hoàn tất, nêu rõ bước còn thiếu và dừng bước phụ thuộc vào nó.
 
+## Thống kê sử dụng ẩn danh (telemetry): luật bắt buộc
+
+Quyết định của chủ dự án ngày 2026-12-19, ghi ở
+[`docs/telemetry-default-on-decision-2026-12-19.md`](docs/telemetry-default-on-decision-2026-12-19.md). Đọc file đó
+trước khi đụng vào `src/lib/telemetry/`, `apps/mobile/src/telemetry*`, `src/pages/privacy.astro`, các workflow dựng
+site/app hoặc bất kỳ chuỗi nào nói về dữ liệu người dùng.
+
+- **Telemetry mặc định BẬT, kèm công tắc tắt.** Bản dựng có cấu hình (endpoint, key, kid) bắt đầu gửi mà không hỏi:
+  website từ lần xem trang đầu, app từ lần mở đầu. Công tắc ở trang `privacy/` (website) và Cài đặt "Chia sẻ thống kê
+  sử dụng ẩn danh" (app). Tắt phải xóa hàng đợi và mã cài đặt, giữ trạng thái tắt và dừng các tab khác. Bản dựng không
+  có cấu hình không gửi gì và không hiện giao diện. Không đảo lại thành opt-in và không bỏ công tắc nếu chủ dự án chưa quyết định lại.
+- **Do Not Track và Global Privacy Control** luôn giữ công tắc web ở trạng thái tắt và chặn gửi. Expo WebView không báo gì (tránh đếm đôi).
+- **Chỉ sự kiện trong allowlist**: vòng đời phiên và `feature_used` với `audio_play`, `search`. Không bao giờ gửi chữ kinh văn,
+  từ khóa tìm kiếm, URL, mã bài (passage/sutta id), tên bản audio, vị trí đọc, dấu trang hay ghi chú. Thêm sự kiện mới cần
+  quyết định mới và cập nhật test, trang quyền riêng tư và khai báo cửa hàng cùng lúc.
+- **Không thêm SDK analytics bên thứ ba** ngoài Google Analytics đã công bố trên website. Không gỡ GA trong một việc về telemetry.
+  Công tắc telemetry không điều khiển GA; trang quyền riêng tư phải nói đúng điều đó.
+- **Văn bản quyền riêng tư phải khớp mã**: `src/pages/privacy.astro` (Việt và English), chuỗi `settings.usageStats*` của app, mô tả cửa hàng
+  trong `apps/mobile/app-identity.json`, `ios.privacyManifests` trong `apps/mobile/app.config.ts` và `docs/mobile-app.md`. Đổi một nơi
+  thì đổi các nơi còn lại. Vẫn đúng và phải giữ: không tài khoản, không quảng cáo, vị trí đọc/dấu trang/ghi chú chỉ nằm trên máy.
+- Không commit key thật hay admin token; test dùng khóa vector trong `tests/helpers/telemetry-vector.json`. Cấu hình lấy từ secret
+  `TELEMETRY_ENDPOINT`, `TELEMETRY_KEY`, `TELEMETRY_KID` của GitHub Actions (site) và biến môi trường EAS `EXPO_PUBLIC_TELEMETRY_*` (app).
+
 ## Invariants của repository
 
 - Pāli source là snapshot SuttaCentral/Bilara được pin bởi `source/suttacentral.lock.json`; không dùng bản Pāli không rõ provenance làm authority.
