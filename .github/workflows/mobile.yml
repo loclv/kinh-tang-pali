@@ -99,7 +99,7 @@ jobs:
       - name: Verify reader hydration and native audio handoff in a browser
         working-directory: .
         run: npm run test:native-bridge
-      - name: Verify opt-in usage statistics in a browser
+      - name: Verify default-on usage statistics in a browser
         working-directory: .
         # Real telemetry module and consent script; the network is intercepted, nothing is sent.
         run: npm run test:telemetry-browser

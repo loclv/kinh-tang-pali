@@ -58,12 +58,15 @@ jobs:
         run: npm run check
 
       - name: Build Astro and Pagefind
-        # Optional opt-in usage statistics. Repository variables (not secrets: the ingestion key is a public client
-        # key). When they are unset the build carries no telemetry and the privacy page is unchanged.
+        # Anonymous usage statistics are ON by default in a configured build, with an off switch on the privacy page
+        # (docs/telemetry-default-on-decision-2026-12-19.md). Repository SECRETS TELEMETRY_ENDPOINT, TELEMETRY_KEY and
+        # TELEMETRY_KID map to the PUBLIC_* names the site reads at build time. The key is a shared client key that
+        # ends up in the public bundle, but it stays a secret here so it is never printed. If a secret is unset (forks,
+        # pull requests) the build carries no telemetry, sends nothing and the privacy page has no statistics section.
         env:
-          PUBLIC_TELEMETRY_ENDPOINT: ${{ vars.PUBLIC_TELEMETRY_ENDPOINT }}
-          PUBLIC_TELEMETRY_KEY: ${{ vars.PUBLIC_TELEMETRY_KEY }}
-          PUBLIC_TELEMETRY_KID: ${{ vars.PUBLIC_TELEMETRY_KID }}
+          PUBLIC_TELEMETRY_ENDPOINT: ${{ secrets.TELEMETRY_ENDPOINT }}
+          PUBLIC_TELEMETRY_KEY: ${{ secrets.TELEMETRY_KEY }}
+          PUBLIC_TELEMETRY_KID: ${{ secrets.TELEMETRY_KID }}
         run: npm run build
 
       - name: Built pages match their plan
