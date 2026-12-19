@@ -101,7 +101,7 @@ function Companion({ store }: { store: ProgressStore }) {
   const handledReminderResponses = useRef(new Set<string>());
   const playback = usePlayback(store);
   const telemetry = useTelemetry(store);
-  // Only the fact that audio played is counted, never which track.
+  // Only the fact that audio played or a search ran is counted, never which track or what was searched.
   useEffect(() => { if (playback.status.playing) telemetry.feature('audio_play'); }, [playback.status.playing, telemetry]);
   const offlineDatabase = useOfflineTextDatabase();
   useEffect(() => {
@@ -546,7 +546,8 @@ function Companion({ store }: { store: ProgressStore }) {
           onReading={saveReading} onNavigation={setCanGoBack}
           onError={message => setStorageError({ kind: 'reader', message })}
           onAudio={track => void playCurrentAudio(track)}
-          onShare={(url, title, detail) => void sharePage(url, title, detail)} />
+          onShare={(url, title, detail) => void sharePage(url, title, detail)}
+          onSearchUsed={() => telemetry.feature('search')} />
       </View>
       {tab === 'home' && <ScrollView style={ui.page} contentContainerStyle={ui.content}>
         <Text accessibilityRole="header" style={ui.title}>{t('home.title')}</Text>

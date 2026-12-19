@@ -28,8 +28,8 @@ function secureRandomBytes(): ((count: number) => Uint8Array) | null {
   } catch { return null; }
 }
 
-/** One handle per opened store. Off until the reader turns it on in Settings; inert without build configuration.
- * Nothing in here may throw into the app. */
+/** One handle per opened store. On from the first launch in a configured build, off once the reader turns it off in
+ * Settings; inert without build configuration. Nothing in here may throw into the app. */
 export function nativeTelemetry(store: ProgressStore, language: AppLanguage): TelemetryHandle {
   let handle = handles.get(store);
   if (handle) return handle;

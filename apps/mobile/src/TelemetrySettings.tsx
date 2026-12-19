@@ -5,7 +5,8 @@ import { useLanguage } from './LanguageProvider';
 import { colors } from './theme';
 import { Button, Section, ui } from './ui';
 
-/** The only place the app asks for telemetry consent. Off by default; rendered only in builds that carry a telemetry
+/** The only place the app shows the telemetry switch. On by default (owner decision of 2026-12-19); turning it off
+ * deletes the install id and unsent events and stays off. Rendered only in builds that carry a telemetry
  * configuration, so an unconfigured build shows nothing it cannot honor. */
 export function TelemetrySettings({ telemetry, onOpenPrivacy }: { telemetry: TelemetryHandle; onOpenPrivacy(): void }) {
   const { t } = useLanguage();

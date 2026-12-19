@@ -35,6 +35,8 @@ interface NativeReaderProps {
   onNavigation(back: boolean): void;
   onAudio(track: NativeTrack): void;
   onShare?(url: string, title: string, detail?: string): void;
+  /** A search ran. Carries nothing: the query never leaves this screen (anonymous usage statistics count the fact only). */
+  onSearchUsed?(): void;
   onError(message: string): void;
 }
 
@@ -275,6 +277,7 @@ export const NativeReaderScreen = forwardRef<NativeReaderHandle, NativeReaderPro
     let cancelled = false;
     const timer = setTimeout(() => {
       setSearching(true);
+      props.onSearchUsed?.();
       void data.search(trimmed).then(results => {
         if (!cancelled) setCatalog(results);
       }).catch(error => {

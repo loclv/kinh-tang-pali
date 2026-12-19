@@ -4,6 +4,14 @@ import identity from './app-identity.json';
 
 const color = (name: 'paper' | 'accent') => '#' + tokens[name].$value.components
   .map(value => Math.round(value * 255).toString(16).padStart(2, '0')).join('');
+/** Apple "Data Not Linked to You": Usage Data (Product Interaction) and Identifiers (Device ID, the random install id). */
+export const APP_PRIVACY_COLLECTED_DATA = ['NSPrivacyCollectedDataTypeProductInteraction', 'NSPrivacyCollectedDataTypeDeviceID'].map(type => ({
+  NSPrivacyCollectedDataType: type,
+  NSPrivacyCollectedDataTypeLinked: false,
+  NSPrivacyCollectedDataTypeTracking: false,
+  NSPrivacyCollectedDataTypePurposes: ['NSPrivacyCollectedDataTypePurposeAnalytics'],
+}));
+
 export interface AppConfigEnvironment {
   EXPO_PUBLIC_APP_VARIANT?: string;
   EXPO_PUBLIC_SITE_URL?: string;
@@ -63,6 +71,13 @@ export function createAppConfig(environment: AppConfigEnvironment = process.env 
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
         ...(localHttp ? { NSAppTransportSecurity: { NSAllowsLocalNetworking: true } } : {}),
+      },
+      // Matches the App Store Connect "App Privacy" answers and the privacy page: anonymous usage statistics are on by
+      // default, not linked to the person and not used for tracking (docs/telemetry-default-on-decision-2026-12-19.md).
+      privacyManifests: {
+        NSPrivacyTracking: false,
+        NSPrivacyTrackingDomains: [],
+        NSPrivacyCollectedDataTypes: APP_PRIVACY_COLLECTED_DATA,
       },
     },
     android: {

@@ -5,7 +5,7 @@ module.exports = {
   testMatch: ['<rootDir>/__tests__/**/*.test.[jt]s?(x)'],
   setupFilesAfterEnv: ['<rootDir>/jest.setup.cjs'],
   transformIgnorePatterns: [
-    'node_modules/(?!((jest-)?react-native|@react-native(-community)?|expo|@expo|react-native-safe-area-context|react-native-webview)/)',
+    'node_modules/(?!((jest-)?react-native|@react-native(-community)?|expo|@expo|react-native-safe-area-context|react-native-webview|@noble)/)',
   ],
   clearMocks: true,
   restoreMocks: true,
